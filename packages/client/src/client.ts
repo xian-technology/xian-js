@@ -3,19 +3,17 @@ import { BROADCAST_ENDPOINTS, duplicateTxMessage, parseBroadcastResponse } from 
 import { BlockReceiptLookup } from "./block-receipt.js";
 import { asRecord, readErrorMessage } from "./rpc-response.js";
 import { DEFAULT_VM_PROFILE, fixed, fixedValueText, parseInteger, type XianVmProfile } from "./numeric.js";
-import { prepareTransaction, type PreparedTransaction } from "./transaction.js";
+import { decodeSubmittedTransaction, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 import {
+  base64ToBytes,
   base64ToUtf8,
-  bytesToUtf8,
   bytesToHex,
   canonicalizeRuntime,
   decodeRuntime,
   encodeRuntime,
-  hexToBytes,
   normalizeMaybeInteger,
   normalizeMaybeXianNumber,
   parseXianNumber,
-  parseTransactionWire,
   sortKeysDeep,
   utf8ToBytes
 } from "./encoding.js";
@@ -361,7 +359,7 @@ function validatePayload(payload: XianTxPayload, profile: XianVmProfile): void {
   if (typeof payload.chain_id !== "string" || !payload.chain_id) {
     throw new TransactionError("chain_id must be a nonempty string");
   }
-  if (!isIdentifier(payload.contract)) {
+  if (!isIdentifier(payload.contract) && payload.contract !== "_accounts") {
     throw new TransactionError("contract must be a valid identifier");
   }
   if (!isIdentifier(payload.function)) {
@@ -420,13 +418,14 @@ export class XianClient {
   private async requestJson(
     method: "GET" | "POST",
     url: string,
-    options?: { signal?: AbortSignal; timeoutMs?: number; rpcErrorAnswers?: boolean }
+    options?: { signal?: AbortSignal; timeoutMs?: number; rpcErrorAnswers?: boolean; body?: string }
   ): Promise<Record<string, unknown>> {
     return withRequestDeadline(async (signal) => {
       const response = await fetchResponse(this.fetchFn, url, {
         method,
         headers: method === "POST" ? { "content-type": "application/json" } : undefined,
-        signal
+        signal,
+        body: options?.body
       });
       if (response.ok) {
         return readJsonResponse(response, url, signal);
@@ -532,17 +531,7 @@ export class XianClient {
   }
 
   private decodeTxRecord(value: string): unknown {
-    const hexPayload = base64ToUtf8(value);
-    if (this.vmProfile === "xian_vm_v2") {
-      // CometBFT stores the ASCII hex bytes of the signed document.
-      const text = hexPayload.startsWith("{") ? hexPayload : bytesToUtf8(hexToBytes(hexPayload));
-      return parseTransactionWire(text, this.vmProfile);
-    }
-    const decoded = decodeRuntime(hexPayload, this.vmProfile);
-    if (decoded != null) {
-      return decoded;
-    }
-    return decodeRuntime(bytesToUtf8(hexToBytes(hexPayload)), this.vmProfile);
+    return decodeSubmittedTransaction(base64ToBytes(value), this.vmProfile);
   }
 
   async getGenesis(): Promise<Record<string, unknown>> {
@@ -610,6 +599,15 @@ export class XianClient {
   }
 
   async getStateKey(key: string): Promise<unknown> {
+    if (key.startsWith("_accounts.")) {
+      const data = await this.abciQuery(`/get/${key}`);
+      const value = asRecord(asRecord(data.result).response).value;
+      if (value === EMPTY_ABCI_VALUE) return null;
+      if (typeof value !== "string" || !value) throw new AbciError("missing account registry response");
+      const decoded = decodeRuntime(base64ToUtf8(value), this.vmProfile);
+      if (decoded === null) throw new AbciError("invalid account registry response");
+      return decoded;
+    }
     return this.abciValue(`/get/${key}`);
   }
 
@@ -1084,6 +1082,22 @@ export class XianClient {
       throw new TransactionError("signer address does not match payload sender");
     }
 
+    if (tx.payload.contract === "_accounts") throw new TransactionError("use the verified account transition workflow");
+    if (signer.signTransaction) {
+      const signed = await signer.signTransaction({ payload });
+      if (canonicalizeRuntime(signed.payload, this.vmProfile) !== message)
+        throw new TransactionError("signer changed the transaction payload");
+      const metadata = signed.metadata;
+      if (metadata.tx_format === "xian_account_v1" || metadata.tx_format === "xian_account_v2") {
+        if (this.vmProfile !== "xian_vm_v2" || Object.keys(metadata).length !== 2 ||
+            metadata.auth?.scheme !== "ed25519_ml_dsa_65_v1" ||
+            Object.keys(metadata.auth).length !== 2 || !/^[0-9a-f]{6802}$/.test(metadata.auth.signature))
+          throw new TransactionError("signer returned invalid hybrid authorization");
+      } else if (Object.keys(metadata).length !== 1 || !isValidEd25519Signature(metadata.signature ?? "")) {
+        throw new TransactionError("signer returned an invalid Ed25519 signature");
+      }
+      return signed;
+    }
     const signature = await signer.signMessage(message);
     if (!isValidEd25519Signature(signature)) {
       throw new TransactionError("signer returned an invalid Ed25519 signature");
@@ -1106,12 +1120,16 @@ export class XianClient {
     }
 
     const prepared = prepareTransaction(tx, this.vmProfile);
-    const url = new URL(`${this.rpcUrl}/${BROADCAST_ENDPOINTS[mode]}`);
-    url.searchParams.set("tx", `"${prepared.rpcHex}"`);
+    const endpoint = BROADCAST_ENDPOINTS[mode];
+    const hybrid = tx.metadata.tx_format !== undefined;
+    const url = new URL(hybrid ? `${this.rpcUrl}/` : `${this.rpcUrl}/${endpoint}`);
+    if (!hybrid) url.searchParams.set("tx", `"${prepared.rpcHex}"`);
+    const body = hybrid ? JSON.stringify({ jsonrpc: "2.0", id: 1, method: endpoint,
+      params: { tx: prepared.rpcBase64 } }) : undefined;
 
     // A sync/async refusal is the node's answer; a commit error can come
     // after admission (inclusion timeout), so it stays a lost response.
-    const data = await this.requestJson("POST", url.toString(), { rpcErrorAnswers: mode !== "commit" });
+    const data = await this.requestJson("POST", url.toString(), { rpcErrorAnswers: mode !== "commit", body });
     const submission = parseBroadcastResponse(tx, mode, data, prepared.txHash);
     return duplicateTxMessage(data) === undefined
       ? this.finalizeBroadcast(submission, options)
