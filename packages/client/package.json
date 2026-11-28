@@ -1,6 +1,6 @@
 {
   "name": "@xian-tech/client",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "Typed Xian client, tx helpers, and Ed25519 signer",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -30,13 +30,15 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@noble/ciphers": "2.2.0",
     "@noble/curves": "2.2.0",
     "@noble/hashes": "^2.2.0",
-    "@xian-tech/types": "0.3.4",
+    "@noble/post-quantum": "0.7.1",
+    "@xian-tech/types": "0.4.0",
     "tweetnacl": "^1.0.3"
   },
   "peerDependencies": {
-    "@xian-tech/compiler": "^0.2.1"
+    "@xian-tech/compiler": "^0.2.2"
   },
   "peerDependenciesMeta": {
     "@xian-tech/compiler": {

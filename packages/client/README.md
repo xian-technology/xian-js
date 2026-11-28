@@ -71,3 +71,37 @@ types. The signed transaction in a receipt preserves its original wire tags.
 committed receipts from recent blocks when the transaction index is unavailable.
 
 Use `compileContractArtifacts({ moduleName, source })` from `@xian-tech/client` with the optional WASM compiler installed to inspect a V2 artifact offline. Pass `vmProfile: "xian_vm_v1"` to reproduce archived V1 artifacts. Deployments send cleartext source to the validator.
+
+## Hybrid account custody
+
+`MasterAccountTransitionDraft.create(chainId)` generates a native account with
+a 64-character lowercase hex address at `draft.active.sender`. Both Ed25519 and
+ML-DSA-65 sign each spend. The active and recovery keys are independent. Keep
+the master backup offline. The child wallet for routine use needs only active
+keys. An unencrypted master export contains both authorities in plaintext.
+
+Applications can use `AccountVault` with an encrypted, atomic store and their
+`XianClient`. Use one shared store per wallet. Call `vault.beginCreate()`, save
+the file returned by `draft.exportMasterBackup(password)`, and reopen it with
+`draft.verifyMasterBackup(contents, password)`. Fund the address to cover the
+network's transition fee and call `vault.submit(draft, "create")`. The vault
+persists the candidate before broadcasting. Call `reconcile(sender)` to check
+the committed record. Use `HybridAccountSigner` or `vault.sign` for regular
+transactions through the existing client, nonce, and broadcast interfaces.
+
+Existing addresses can enroll while a version-1 registry allows migration.
+Version 2 accepts native creation, rotation and recovery and requires both
+signatures for spending. Every transition preserves the existing address and
+nonce. Once a protected wallet has local active, retained, or pending keys, a
+missing remote record cannot switch it back to legacy signing. Transport errors
+and malformed registry responses propagate to the caller.
+
+For strict version-2 ordinary spends, CometBFT stores the five-byte
+`XIAN\x01` tag, the 3,401-byte authorization frame, and the canonical V2
+JSON payload. Lifecycle transactions and migration-network spends use the
+ASCII-hex envelope. `prepareTransaction(tx)` exposes the exact RPC body bytes
+in base64 via `rpcBase64`, their SHA-256 `txHash`, and canonical signed JSON
+for durable replay. The vault reads the committed policy before signing. Supply
+`new HybridAccountSigner(backup, policyVersion)` when offline with an
+unmarked role backup. No signer retries an admission refusal with another
+signature scheme or encoding.

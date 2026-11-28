@@ -48,6 +48,10 @@ export {
 export { WatchApi } from "./watch.js";
 export type * from "./types.js";
 
-export { prepareTransaction, type PreparedTransaction } from "./transaction.js";
+export { decodeSubmittedTransaction, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 
 export { fixed, fixedValueText, type XianVmProfile } from "./numeric.js";
+
+export * from "./hybrid.js";
+export * from "./account-master.js";
+export * from "./account-vault.js";

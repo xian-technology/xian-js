@@ -67,10 +67,12 @@ export function verifyMessage(publicKey: string, message: string, signature: str
     return false;
   }
 
+  return verifyEd25519Bytes(hexToBytes(publicKey), utf8ToBytes(message), hexToBytes(signature));
+}
+
+/** Match the node's strict signature verification for both signing transcripts. */
+export function verifyEd25519Bytes(publicKeyBytes: Uint8Array, messageBytes: Uint8Array, signatureBytes: Uint8Array): boolean {
   try {
-    const signatureBytes = hexToBytes(signature);
-    const publicKeyBytes = hexToBytes(publicKey);
-    const messageBytes = utf8ToBytes(message);
     // Reject small-order R and use strict point/scalar decoding. Keep NaCl's
     // uncofactored verification equation as well: noble's RFC8032 verifier uses
     // the cofactored equation, which accepts a broader set of edge cases.

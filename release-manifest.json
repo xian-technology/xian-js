@@ -3,10 +3,10 @@
   "components": {
     "xian-contracting": {
       "repository": "xian-technology/xian-contracting",
-      "ref": "1534394452451267397286f8083b220dcfbb4717",
+      "ref": "57ecd8d6725c443a8187eb196cae89e58ed0440c",
       "packages": {
         "@xian-tech/compiler": {
-          "version": "0.2.1",
+          "version": "0.2.2",
           "path": "packages/xian-compiler-core/npm/package.json"
         }
       }
