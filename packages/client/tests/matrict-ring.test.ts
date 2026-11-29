@@ -36,3 +36,10 @@ describe("candidate-pair selection", () => {
     },
   );
 });
+
+it("spends with exactly fifty co-created pairs and rejects a 99-note population",()=>{
+  const origins=noteOrigins(Array.from({length:50},()=>[0,1]).flat());
+  const selected=selectRing(origins,[0,1]);
+  expect(new Set(selected.refs).size).toBe(100);
+  expect(()=>selectRing(origins.slice(0,99),[0,1])).toThrow(/100 distinct/);
+});

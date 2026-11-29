@@ -29,12 +29,13 @@ interface NativeModule extends WebAssembly.Exports {
 export async function createMatRiCTProver(
   bytes: Uint8Array,
 ): Promise<MatRiCTProver> {
+  const localBytes = new Uint8Array(bytes);
   if (
-    hex(sha256(bytes)) !==
+    hex(sha256(localBytes)) !==
     "1b41d7091d8c1844bc8f4200794979b9eae2363a16d1f09038862fd76771a0d8"
   )
     throw Error("untrusted MatRiCT prover bytes");
-  const module = await WebAssembly.compile(Uint8Array.from(bytes));
+  const module = await WebAssembly.compile(localBytes);
   if (WebAssembly.Module.imports(module).length)
     throw Error("MatRiCT WASM imports are forbidden");
   const { exports } = await WebAssembly.instantiate(module);

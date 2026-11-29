@@ -93,7 +93,9 @@ describe.runIf(process.env.XIAN_WASM_COMPILER_TEST === "1")(
 
     it("rejects retired proof hosts through the packaged compiler", async () => {
       const source = "@export\ndef check(vk_id: str, proof_hex: str, public_inputs: list):\n    return zk.verify_groth16(vk_id, proof_hex, public_inputs)\n";
-      await expect(compileContractArtifacts({moduleName: "con_old_proof",source})).rejects.toThrow();
+      await expect(compileContractArtifacts({
+        moduleName: "con_old_proof", source
+      })).rejects.toThrow(/implicit zk host module has been retired/);
     });
 
     it("compiles explicit V1 source through the installed WASM package", async () => {

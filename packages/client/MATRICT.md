@@ -45,7 +45,14 @@ Deposit funds must previously have been approved from the fee payer to the
 pool. Only a chain-finalized successful call spends funds or creates notes.
 Use finalized receipts, serialize approvals, and refresh the chain history
 before retrying after an uncertain submission. An exact private payment uses both
-recipient descriptors. A partial payment creates one recipient note and one
+recipient descriptors. Public account addresses, including withdrawal beneficiaries,
+remain 64 lowercase hex characters. A private invoice is a distinct `xmi1:` string
+of 12,869 ASCII characters because it carries two recipient descriptors. Exchange the full
+invoice through an authenticated channel; the wallet can verify formatting and
+scope, while the payer must authenticate who supplied it. Anyone who sees an
+invoice can recognize its one-time descriptors in the ledger. Use a private
+channel when that link is sensitive.
+A partial payment creates one recipient note and one
 fresh change note. A wallet holding a single note can make a public, fee-paying
 zero deposit to obtain a companion input. Reusing an invoice can reveal its
 recipient; the wallet rejects already-enrolled descriptors and the contract

@@ -62,3 +62,8 @@ it("accepts only the verifier's nonzero pool IDs and bounded UTF-8 chain IDs", a
     ).ok,
   ).toBe(true);
 });
+
+it("requires the packaged local prover digest",async()=>{
+  const {createMatRiCTProver}=await import("../src/matrict/prover.js");
+  await expect(createMatRiCTProver(new Uint8Array(8))).rejects.toThrow("untrusted MatRiCT prover bytes");
+});
