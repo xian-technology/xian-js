@@ -447,10 +447,19 @@ export class XianClient {
     path: string,
     options?: XianAbciQueryOptions
   ): Promise<Record<string, unknown>> {
-    const url = new URL(`${this.rpcUrl}/abci_query`);
-    url.searchParams.set("path", `"${path}"`);
-
-    const data = await this.requestJson("POST", url.toString(), options);
+    // Comet's URI and JSON-RPC transports are equivalent. Keep large simulations
+    // out of HTTP request lines, which intermediaries commonly limit to 8 KiB.
+    let data: Record<string, unknown>;
+    if (path.length > 2048) {
+      data = await this.requestJson("POST", this.rpcUrl, {
+        ...options,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "abci_query", params: { path } })
+      });
+    } else {
+      const url = new URL(`${this.rpcUrl}/abci_query`);
+      url.searchParams.set("path", `"${path}"`);
+      data = await this.requestJson("POST", url.toString(), options);
+    }
     if ("error" in data) {
       throw new RpcError(readErrorMessage(asRecord(data.error)), data.error);
     }

@@ -3,12 +3,6 @@ export { normalizeXianRecipient } from "./recipient.js";
 export { compileContractArtifacts } from "./compiler.js";
 export { XianClient, ContractClient, TokenClient } from "./client.js";
 export {
-  XianShieldedRelayerClient,
-  XianShieldedRelayerPoolClient,
-  normalizeShieldedRelayerCatalogEntry,
-  sortShieldedRelayerCatalog
-} from "./relayer.js";
-export {
   Ed25519Signer,
   XIAN_SIGNED_MESSAGE_VERSION,
   createXianMessageSigningPayload,
@@ -31,6 +25,8 @@ export {
   sortKeysDeep
 } from "./encoding.js";
 export {
+  archivedShieldedSyncHint,
+  sameArchivedShieldedOwner,
   shieldedSyncHintFromViewingPrivateKey,
   shieldedSyncHintFromViewingPublicKey
 } from "./shielded.js";

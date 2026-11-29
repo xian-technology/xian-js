@@ -381,23 +381,7 @@ await balanceSub.unsubscribe();
 
 Unsubscribing stops delivery of messages that have yet to reach the listener.
 
-Talk to a shielded relayer:
-
-```ts
-import { XianShieldedRelayerClient } from "@xian-tech/client";
-
-const relayer = new XianShieldedRelayerClient({
-  relayerUrl: "http://127.0.0.1:38480",
-});
-const info = await relayer.getInfo();
-const quote = await relayer.getQuote({
-  kind: "shielded_command",
-  contract: "shielded_note_token",
-  targetContract: "currency",
-});
-
-console.log(info.available, quote.relayerFee, quote.expiresAt);
-```
+The [native XIAN private wallet](packages/client/MATRICT.md) builds deposits, payments and withdrawals using a local prover.
 
 The browser dapp under
 [`examples/browser-dapp`](examples/browser-dapp/README.md) exercises these

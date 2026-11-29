@@ -91,6 +91,11 @@ describe.runIf(process.env.XIAN_WASM_COMPILER_TEST === "1")(
       expect(JSON.parse(compileContractArtifactJson("con_amount", source))).toEqual(artifacts);
     });
 
+    it("rejects retired proof hosts through the packaged compiler", async () => {
+      const source = "@export\ndef check(vk_id: str, proof_hex: str, public_inputs: list):\n    return zk.verify_groth16(vk_id, proof_hex, public_inputs)\n";
+      await expect(compileContractArtifacts({moduleName: "con_old_proof",source})).rejects.toThrow();
+    });
+
     it("compiles explicit V1 source through the installed WASM package", async () => {
       const artifacts = await compileContractArtifacts({
         moduleName: "con_counter",

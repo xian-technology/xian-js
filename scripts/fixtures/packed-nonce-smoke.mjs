@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
-import { realpathSync } from "node:fs";
+import { realpathSync, readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { XianClient, NonceReservationError } from "@xian-tech/client";
 import { InMemoryXianProvider, ProviderNonceReservationError } from "@xian-tech/provider";
+
+// A packed wallet must include its pinned local prover and command-line entry point.
+const { createMatRiCTProver } = await import("@xian-tech/client/matrict");
+const wasm = readFileSync(fileURLToPath(import.meta.resolve("@xian-tech/client/matrict/prover.wasm")));
+const prover = await createMatRiCTProver(wasm);
+assert.equal(prover.call(1, new Uint8Array(64)).length, 3584);
+assert.equal(typeof (await import("@xian-tech/client/matrict-product")).PrivatePaymentSession, "function");
+const walletBin = realpathSync(fileURLToPath(new URL("./node_modules/.bin/xian-matrict-wallet", import.meta.url)));
+assert.ok(walletBin.endsWith("/bin/xian-matrict-wallet.mjs"));
+assert.equal(existsSync(new URL("../dist/relayer.js", new URL("file://" + walletBin))), false);
 
 // Resolve from the standalone project, outside every workspace link/source alias.
 const installedTypes = realpathSync(fileURLToPath(import.meta.resolve("@xian-tech/types/internal/nonce-reservation")));

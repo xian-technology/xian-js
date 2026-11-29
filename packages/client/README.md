@@ -9,6 +9,7 @@ It includes:
 - versioned, chain/account-bound external message signing helpers
 - raw Ed25519 primitives for transaction internals and explicit low-level use
 - websocket subscriptions for dashboard state and event streams
+- the [local private native XIAN wallet and command-line engine](MATRICT.md)
 
 It does not own:
 
@@ -39,7 +40,7 @@ the network nonce advances or the caller deliberately invokes
 `resetNonceReservation(...)` after independent reconciliation.
 
 `requestTimeoutMs` covers response headers and JSON body consumption for both
-RPC and relayer requests. A zero or negative value disables the deadline.
+RPC requests. A zero or negative value disables the deadline.
 Per-call query options can override it or supply an abort signal; caller
 cancellation preserves its original reason. Request completion releases timers
 and fallback abort listeners.

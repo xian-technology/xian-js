@@ -2,26 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getEventListeners } from "node:events";
 import { mergeAbortSignals } from "../src/client";
 
-import { XianClient, XianShieldedRelayerClient } from "../src/index";
+import { XianClient } from "../src/index";
 
-const factories = [
-  {
-    name: "RPC",
-    request: (fetchFn: typeof fetch) => new XianClient({
-      rpcUrl: "http://127.0.0.1:26657", fetchFn, requestTimeoutMs: 50
-    }).getStatus()
-  },
-  {
-    name: "relayer",
-    request: (fetchFn: typeof fetch) => new XianShieldedRelayerClient({
-      relayerUrl: "http://127.0.0.1:38180", fetchFn, requestTimeoutMs: 50
-    }).getInfo()
-  }
-];
+const request = (fetchFn: typeof fetch) => new XianClient({
+  rpcUrl: "http://127.0.0.1:26657", fetchFn, requestTimeoutMs: 50
+}).getStatus();
 
 afterEach(() => vi.useRealTimers());
 
-describe.each(factories)("$name HTTP deadline", ({ request }) => {
+describe("RPC HTTP deadline", () => {
   it("aborts a stalled response body after headers have arrived", async () => {
     vi.useFakeTimers();
     let body!: ReadableStreamDefaultController<Uint8Array>;
@@ -50,7 +39,7 @@ describe.each(factories)("$name HTTP deadline", ({ request }) => {
   });
 });
 
-describe.each(factories)("$name HTTP response handling", ({ request }) => {
+describe("RPC HTTP response handling", () => {
   it("cleans up the deadline after a complete response", async () => {
     vi.useFakeTimers();
     const fetchFn = vi.fn(async () => new Response('{}')) as typeof fetch;
@@ -197,22 +186,18 @@ it.each([false, true])("preserves composed abort reasons and releases listeners 
   }
 });
 
-it.each(factories)("retains $name HTTP failure status", async ({ request, name }) => {
+it("retains RPC HTTP failure status", async () => {
   const fetchFn = vi.fn(async () => new Response('{"error":"service unavailable"}', { status: 503 })) as typeof fetch;
-  await expect(request(fetchFn)).rejects.toThrow(name === "RPC" ? "returned 503" : "service unavailable");
+  await expect(request(fetchFn)).rejects.toThrow("returned 503");
 });
 
-it("reports relayer status when its error body has no message", async () => {
-  const fetchFn = vi.fn(async () => new Response('{}', { status: 503 })) as typeof fetch;
-  const client = new XianShieldedRelayerClient({ relayerUrl: "http://127.0.0.1:38180", fetchFn });
-  await expect(client.getInfo()).rejects.toThrow("relayer request failed with status 503");
-});
-
-it("preserves the relayer authorization header", async () => {
-  const fetchFn = vi.fn(async (_input, init) => {
-    expect(init?.headers).toMatchObject({ authorization: "Bearer task-token" });
-    return new Response('{}');
-  }) as typeof fetch;
-  const client = new XianShieldedRelayerClient({ relayerUrl: "http://127.0.0.1:38180", fetchFn, authToken: " task-token " });
-  await expect(client.getInfo()).resolves.toMatchObject({ available: false });
+it("transports large simulation paths in a JSON-RPC POST body", async () => {
+  const path = "/simulate_tx/" + "aa".repeat(132000);
+  const fetchFn: typeof fetch = async (url, init) => {
+    expect(String(url)).toBe("http://127.0.0.1:26657");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({jsonrpc:"2.0",id:1,method:"abci_query",params:{path}});
+    return new Response('{"result":{"response":{"code":0}}}');
+  };
+  await new XianClient({rpcUrl:"http://127.0.0.1:26657",fetchFn}).abciQuery(path);
 });

@@ -1,6 +1,6 @@
 {
   "name": "@xian-tech/client",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Typed Xian client, tx helpers, and Ed25519 signer",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -16,14 +16,29 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
-    }
+    },
+    "./matrict": {
+      "types": "./dist/matrict/index.d.ts",
+      "import": "./dist/matrict/index.js",
+      "default": "./dist/matrict/index.js"
+    },
+    "./matrict-product": {
+      "types": "./dist/matrict-product.d.ts",
+      "import": "./dist/matrict-product.js",
+      "default": "./dist/matrict-product.js"
+    },
+    "./matrict/prover.wasm": "./assets/xian_matrict_n50.wasm"
   },
   "publishConfig": {
     "access": "public"
   },
   "files": [
     "dist",
-    "LICENSE"
+    "!dist/relayer.*",
+    "MATRICT.md",
+    "LICENSE",
+    "bin",
+    "assets"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -34,16 +49,19 @@
     "@noble/curves": "2.2.0",
     "@noble/hashes": "^2.2.0",
     "@noble/post-quantum": "0.7.1",
-    "@xian-tech/types": "0.4.0",
+    "@xian-tech/types": "0.5.0",
     "tweetnacl": "^1.0.3"
   },
   "peerDependencies": {
-    "@xian-tech/compiler": "^0.2.2"
+    "@xian-tech/compiler": "^0.3.0"
   },
   "peerDependenciesMeta": {
     "@xian-tech/compiler": {
       "optional": true
     }
   },
-  "license": "MIT"
+  "license": "MIT",
+  "bin": {
+    "xian-matrict-wallet": "./bin/xian-matrict-wallet.mjs"
+  }
 }

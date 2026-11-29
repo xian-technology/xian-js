@@ -1,0 +1,131 @@
+import { expect, it } from "vitest";
+import { loadMatRiCTHistory } from "../src/matrict/rpc.js";
+const scope = {
+  chain_id: "local",
+  pool: "con_native_shielded_pool",
+  pool_id: "22".repeat(32),
+};
+const first_block_hash = "11".repeat(32),
+  app_hash = "dd".repeat(32);
+const status = {
+  suite: "xian-matrict-n50-v1",
+  pool_id: scope.pool_id,
+  chain_id: scope.chain_id,
+  enabled: true,
+  height: 4,
+  app_hash,
+  note_count: 2,
+  serial_count: 1,
+};
+function validator(
+  change: Record<string, unknown> = {},
+  pageChange: Record<string, unknown> = {},
+  successor = app_hash,
+): typeof fetch {
+  return async (url, o) => {
+    const { method, params } = JSON.parse(String(o?.body));
+    expect(o?.method).toBe("POST");
+    expect(String(url)).toBe("http://127.0.0.1:26657/");
+    let result;
+    if (method === "block") {
+      result = {
+        block_id: {
+          hash: params.height === "1" ? first_block_hash : "aa".repeat(32),
+        },
+        block: {
+          header: {
+            height: params.height,
+            chain_id: scope.chain_id,
+            app_hash: successor,
+          },
+        },
+      };
+    } else {
+      const s = { ...status, ...change };
+      let data;
+      if (params.path === "/matrict/status") data = s;
+      else if (params.path === "/matrict/notes/start=0/limit=2")
+        data = {
+          ...s,
+          start: 0,
+          next: 2,
+          notes: [0, 1].map((index) => ({
+            index,
+            output_index: index,
+            note: "a",
+            delivery: "b",
+          })),
+          ...pageChange,
+        };
+      else if (params.path === "/matrict/serials/start=0/limit=1")
+        data = { ...s, start: 0, next: 1, serials: ["ab".repeat(32)] };
+      else throw Error("unexpected request");
+      result = {
+        response: {
+          code: 0,
+          height: String(s.height),
+          value: Buffer.from(JSON.stringify(data)).toString("base64"),
+        },
+      };
+    }
+    return Response.json({ jsonrpc: "2.0", id: 1, result });
+  };
+}
+const opts = {
+  rpcUrl: "http://127.0.0.1:26657",
+  scope,
+  trust: {
+    mode: "pinned_app_hash" as const,
+    first_block_hash,
+    height: 4,
+    app_hash,
+  },
+};
+it("checks operator pins and paginates only public chain indices", async () => {
+  const h = await loadMatRiCTHistory({ ...opts, fetch: validator() });
+  expect(h.notes.length).toBe(2);
+  expect(h.spent).toEqual(["ab".repeat(32)]);
+  expect(h.height).toBe(4);
+});
+it("fails on wrong genesis, suite, capability, app hash, successor and malformed pages", async () => {
+  await expect(
+    loadMatRiCTHistory({
+      ...opts,
+      trust: { ...opts.trust, first_block_hash: "ab".repeat(32) },
+      fetch: validator(),
+    }),
+  ).rejects.toThrow();
+  for (const fetch of [
+    validator({ enabled: false }),
+    validator({ suite: "other" }),
+    validator({ app_hash: "88".repeat(32) }),
+    validator({}, {}, "55".repeat(32)),
+    validator({}, { next: 1 }),
+  ])
+    await expect(loadMatRiCTHistory({ ...opts, fetch })).rejects.toThrow();
+});
+it("rejects remote cleartext and embedded RPC credentials", async () => {
+  for (const rpcUrl of [
+    "http://example.invalid",
+    "https://name:pw@example.invalid",
+  ])
+    await expect(
+      loadMatRiCTHistory({ ...opts, rpcUrl, fetch: validator() }),
+    ).rejects.toThrow();
+});
+
+it("accepts an authenticated historical checkpoint after the chain has advanced", async () => {
+  const h = await loadMatRiCTHistory({
+    ...opts,
+    trust: { ...opts.trust, height: 3 },
+    fetch: validator(),
+  });
+  expect(h.height).toBe(4);
+  await expect(
+    loadMatRiCTHistory({
+      ...opts,
+      trust: { ...opts.trust, height: 9 },
+      fetch: validator(),
+    }),
+  ).rejects.toThrow();
+});

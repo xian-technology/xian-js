@@ -1,6 +1,6 @@
 {
   "name": "xian-js",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Official JavaScript / TypeScript SDK workspace for Xian",
   "repository": {
@@ -17,10 +17,11 @@
     "build": "npm run build --workspace @xian-tech/types && npm run build --workspaces --if-present",
     "typecheck": "npm run build --workspace @xian-tech/types && npm run build --workspace @xian-tech/provider && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
+    "test:matrict": "XIAN_MATRICT_PROOF_TEST=1 vitest run packages/client/tests/matrict-real.test.ts",
     "test:live:dex": "node scripts/dex-live-smoke.mjs",
-    "test:compiler": "npm run build --workspace @xian-tech/types && npm run build:compiler && XIAN_WASM_COMPILER_TEST=1 vitest run packages/client/tests/compiler-wasm.test.ts",
+    "test:compiler": "node scripts/verify-matrict-source.mjs && npm run build --workspace @xian-tech/types && npm run build:compiler && XIAN_WASM_COMPILER_TEST=1 vitest run packages/client/tests/compiler-wasm.test.ts",
     "test:release": "node --test scripts/release-context.node-test.mjs",
-    "validate": "npm run typecheck && npm run build && npm run test && npm run test:release && npm run test:package",
+    "validate": "npm run typecheck && npm run build && npm run test && npm run test:matrict && npm run test:release && npm run test:package",
     "test:package": "node scripts/packed-install-smoke.mjs"
   },
   "devDependencies": {
