@@ -1,3 +1,15 @@
+import { base64ToBytes } from "./encoding.js";
+import { TxNotFoundError } from "./errors.js";
+import {
+  decodeSubmittedTransaction,
+  prepareTransaction,
+  type PreparedTransaction,
+} from "./transaction.js";
+import type {
+  TransactionReceipt,
+  TransactionSubmission,
+  XianSignedTransaction,
+} from "./types.js";
 import type {
   MatRiCTHistory,
   MatRiCTOperation,
@@ -31,6 +43,7 @@ export interface PrivatePaymentCall {
   kwargs: { record: string };
 }
 export interface PrivatePaymentReceipt {
+  failed?: boolean;
   hash: string;
   finalized: boolean;
 }
@@ -255,7 +268,12 @@ export interface PrivateNodePin {
   height?: string;
   app_hash?: string;
 }
+export interface PendingPrivatePayment {
+  hash: string;
+  wire: string;
+}
 export type StoredPrivateProfile = {
+  pending?: PendingPrivatePayment;
   network: string;
   pin: PrivateNodePin;
   backup: string | null;
@@ -321,7 +339,20 @@ export function parsePrivateProfiles(raw: unknown): StoredPrivateProfile[] {
     )
       throw Error("Damaged private wallet storage");
     seen.add(item.network);
+    if (
+      item.pending !== undefined &&
+      (!item.pending ||
+        typeof item.pending.hash !== "string" ||
+        !/^[0-9A-F]{64}$/.test(item.pending.hash) ||
+        typeof item.pending.wire !== "string" ||
+        !item.pending.wire.length ||
+        item.pending.wire.length > 1048576)
+    )
+      throw Error("Invalid pending private transaction");
     return {
+      ...(item.pending
+        ? { pending: { hash: item.pending.hash, wire: item.pending.wire } }
+        : {}),
       network: item.network,
       pin: parsePrivateNodePin(item.pin),
       backup: item.backup,
@@ -346,10 +377,11 @@ export type PrivateWalletCommand =
       file: string;
       profile: string;
     }
-  | { action: "export" | "cancel" }
+  | { action: "export" | "cancel" | "resume" }
   | { action: "prepare"; password: string; intent: PrivatePaymentIntent }
   | { action: "approve"; id: string };
 export interface PrivateWalletResult {
+  pendingHash?: string;
   configured?: boolean;
   exists?: boolean;
   scope?: PrivatePaymentScope;
@@ -373,6 +405,13 @@ export interface PrivateWalletPlatform {
   send(
     call: PrivatePaymentCall,
     chi: number,
+    current: () => Promise<void>,
+    beforeBroadcast: (p: PreparedTransaction) => Promise<void>,
+  ): Promise<PrivatePaymentReceipt>;
+  recover(
+    pending: PendingPrivatePayment,
+    pin: PrivateNodePin,
+    sender: string,
     current: () => Promise<void>,
   ): Promise<PrivatePaymentReceipt>;
 }
@@ -402,6 +441,7 @@ export class PrivateWalletProduct {
     const record = await host.read(user.network);
     if (cmd.action === "status")
       return {
+        ...(record?.pending ? { pendingHash: record.pending.hash } : {}),
         configured: !!record,
         exists: !!record?.backup,
         ...(record
@@ -415,6 +455,10 @@ export class PrivateWalletProduct {
           : {}),
       };
     if (cmd.action === "configure" || cmd.action === "restoreOffline") {
+      if (record?.pending)
+        throw Error(
+          "Resolve the previously approved private transaction before changing the profile",
+        );
       const pin = parsePrivateNodePin(
         cmd.action === "configure" ? cmd.file : cmd.profile,
       );
@@ -476,18 +520,44 @@ export class PrivateWalletProduct {
         "Reconfigure the private profile for the selected wallet network",
       );
     const pinKey = JSON.stringify(record.pin);
+    const guard = async () => {
+      if (
+        identity !== JSON.stringify(await host.identity()) ||
+        pinKey !== JSON.stringify((await host.read(user.network))?.pin)
+      )
+        throw Error("Wallet locked, private profile or fee payer changed");
+    };
+    const clearFinal = async (receipt: PrivatePaymentReceipt) => {
+      await guard();
+      const latest = await host.read(user.network);
+      if (latest?.pending?.hash !== receipt.hash.toUpperCase())
+        throw Error("Private receipt does not match pending transaction");
+      if (!receipt.finalized) return receipt;
+      const { pending: _, ...next } = latest;
+      await host.save(user.network, latest, next);
+      return receipt;
+    };
+    if (cmd.action === "resume") {
+      if (!record.pending) throw Error("No pending private transaction");
+      await host.history(record.pin);
+      await guard();
+      return {
+        receipt: await clearFinal(
+          await host.recover(record.pending, record.pin, user.sender, guard),
+        ),
+      };
+    }
+    if (
+      record.pending &&
+      (cmd.action === "prepare" || cmd.action === "approve")
+    )
+      throw Error("Resolve the previously approved private transaction first");
     if (
       !this.active ||
       this.active.identity !== identity ||
       this.active.pin !== pinKey
     ) {
-      const current = async () => {
-        if (
-          identity !== JSON.stringify(await host.identity()) ||
-          pinKey !== JSON.stringify((await host.read(user.network))?.pin)
-        )
-          throw Error("Wallet locked, private profile or fee payer changed");
-      };
+      const current = guard;
       const session = new PrivatePaymentSession({
         sender: user.sender,
         scope: {
@@ -509,7 +579,23 @@ export class PrivateWalletProduct {
         },
         history: () => host.history(record.pin),
         execute: (req) => host.execute(req),
-        send: (call, chi) => host.send(call, chi, current),
+        send: async (call, chi) => {
+          await current();
+          const beforeBroadcast = async (prepared: PreparedTransaction) => {
+            await current();
+            const latest = await host.read(user.network);
+            if (!latest || latest.pending)
+              throw Error("Another private transaction is pending");
+            await host.save(user.network, latest, {
+              ...latest,
+              pending: { hash: prepared.txHash, wire: prepared.rpcBase64 },
+            });
+            await current();
+          };
+          return clearFinal(
+            await host.send(call, chi, current, beforeBroadcast),
+          );
+        },
       });
       this.active = { identity, pin: pinKey, session };
     }
@@ -570,12 +656,9 @@ export function privatePaymentReceipt(result: {
   receipt?: { success: boolean; message?: unknown };
   message?: unknown;
 }): PrivatePaymentReceipt {
-  if (
-    !result.submitted ||
-    result.accepted === false ||
-    result.receipt?.success === false ||
-    !result.txHash
-  )
+  if (result.receipt?.success === false && result.txHash)
+    return { hash: result.txHash, finalized: true, failed: true };
+  if (!result.submitted || result.accepted === false || !result.txHash)
     throw Error(
       typeof result.message === "string"
         ? result.message
@@ -585,4 +668,49 @@ export function privatePaymentReceipt(result: {
     hash: result.txHash,
     finalized: result.finalized && result.receipt?.success === true,
   };
+}
+
+/** Check the exact transaction on the trusted node, then replay identical bytes only if it is absent. */
+export async function recoverPrivatePayment(
+  pending: PendingPrivatePayment,
+  pin: PrivateNodePin,
+  sender: string,
+  guard: () => Promise<void>,
+  lookup: (hash: string) => Promise<TransactionReceipt>,
+  broadcast: (tx: XianSignedTransaction) => Promise<TransactionSubmission>,
+): Promise<PrivatePaymentReceipt> {
+  await guard();
+  const tx = decodeSubmittedTransaction(
+    base64ToBytes(pending.wire),
+    "xian_vm_v2",
+  ) as XianSignedTransaction;
+  const prepared = prepareTransaction(tx, "xian_vm_v2");
+  if (
+    prepared.txHash !== pending.hash ||
+    prepared.rpcBase64 !== pending.wire ||
+    tx.payload.sender !== sender ||
+    tx.payload.chain_id !== pin.chain_id ||
+    tx.payload.contract !== "con_native_shielded_pool" ||
+    !["deposit", "pay", "withdraw"].includes(tx.payload.function)
+  )
+    throw Error(
+      "Pending private transaction does not match this fee payer or network",
+    );
+  try {
+    const receipt = await lookup(pending.hash);
+    if (receipt.txHash?.toUpperCase() !== pending.hash)
+      throw Error("RPC receipt hash mismatch");
+    return {
+      hash: pending.hash,
+      finalized: true,
+      ...(!receipt.success ? { failed: true } : {}),
+    };
+  } catch (error) {
+    if (!(error instanceof TxNotFoundError)) throw error;
+  }
+  await guard();
+  const receipt = privatePaymentReceipt(await broadcast(tx));
+  if (receipt.hash.toUpperCase() !== pending.hash)
+    throw Error("RPC submission hash mismatch");
+  return receipt;
 }

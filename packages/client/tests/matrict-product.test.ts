@@ -152,6 +152,9 @@ describe("private product network profile and offline restoration", () => {
         req.op === "restore" && req.password === "pw"
           ? { ok: true, backup: req.backup }
           : { ok: false, error: "bad password" },
+      recover: async () => {
+        throw Error("no pending transaction");
+      },
       send: async () => {
         throw Error("never send");
       },
@@ -204,4 +207,124 @@ describe("private product network profile and offline restoration", () => {
     ).rejects.toThrow(/profile/);
     expect(history).not.toHaveBeenCalled();
   });
+});
+
+import { prepareTransaction } from "../src/transaction.js";
+import { TxNotFoundError } from "../src/errors.js";
+import {
+  recoverPrivatePayment,
+  type PrivateNodePin,
+} from "../src/matrict-product.js";
+
+it("resumes an interrupted deposit from the original signed bytes in a new wallet process", async () => {
+  const sender = "b".repeat(64);
+  const profile: PrivateNodePin = {
+    version: 1,
+    trust: "validating-node",
+    rpc_url: "http://127.0.0.1:26657/",
+    chain_id: scope.chain_id,
+    pool_id: scope.pool_id,
+    first_block_hash: "c".repeat(64),
+  };
+  let stored: StoredPrivateProfile = {
+    network: "local",
+    pin: profile,
+    backup: JSON.stringify({ ciphertext: "box" }),
+  };
+  const call = {
+    contract: scope.pool,
+    function: "deposit",
+    kwargs: { record: "AQ==" },
+  };
+  const signed = {
+    metadata: { signature: "c".repeat(128) },
+    payload: {
+      chain_id: scope.chain_id,
+      sender,
+      ...call,
+      nonce: 18,
+      chi_supplied: 300,
+    },
+  };
+  const prepared = prepareTransaction(signed);
+  const submit = vi.fn(async () => ({
+    submitted: true,
+    accepted: true,
+    finalized: false,
+    mode: "checktx" as const,
+    txHash: prepared.txHash,
+    nonce: 18,
+    chiSupplied: 300,
+    response: {},
+  }));
+  const history = vi.fn(async () => ({
+    height: "18",
+    history: { height: 18, block_hash: "a".repeat(64), notes: [], spent: [] },
+  }));
+  const prove = vi.fn(async () => ({ ok: true, transaction: call }));
+  let found = false;
+  const platform: PrivateWalletPlatform = {
+    identity: async () => ({
+      network: "local",
+      rpcUrl: profile.rpc_url,
+      sender,
+      lease: "1",
+    }),
+    read: async () => stored,
+    save: async (_, previous, next) => {
+      expect(previous).toEqual(stored);
+      stored = next;
+    },
+    history,
+    execute: prove,
+    send: async (_call, _chi, _guard, saveSigned) => {
+      await saveSigned(prepared);
+      expect(stored.pending?.hash).toBe(prepared.txHash);
+      throw Error("connection lost before reply");
+    },
+    recover: (pending, pin, payer, guard) =>
+      recoverPrivatePayment(
+        pending,
+        pin,
+        payer,
+        guard,
+        async () => {
+          if (!found) throw new TxNotFoundError("not found");
+          return { success: true, txHash: prepared.txHash, response: {} };
+        },
+        submit,
+      ),
+  };
+  const first = new PrivateWalletProduct(platform);
+  const intent = {
+    op: "deposit" as const,
+    amount: "13",
+    recipient: "",
+    chi: 300,
+  };
+  const review = await first.run({ action: "prepare", password: "pw", intent });
+  await expect(
+    first.run({ action: "approve", id: review.review!.id }),
+  ).rejects.toThrow("connection lost");
+  const resumed = new PrivateWalletProduct(platform);
+  expect((await resumed.run({ action: "status" })).pendingHash).toBe(
+    prepared.txHash,
+  );
+  await expect(
+    resumed.run({ action: "prepare", password: "pw", intent }),
+  ).rejects.toThrow(/previously approved/);
+  expect((await resumed.run({ action: "resume" })).receipt?.finalized).toBe(
+    false,
+  );
+  expect(submit).toHaveBeenCalledWith(signed);
+  expect(stored.pending?.wire).toBe(prepared.rpcBase64);
+  found = true;
+  expect((await resumed.run({ action: "resume" })).receipt).toEqual({
+    hash: prepared.txHash,
+    finalized: true,
+  });
+  expect(stored.pending).toBeUndefined();
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(prove).toHaveBeenCalledTimes(1);
+  expect(history).toHaveBeenCalledTimes(3);
 });
