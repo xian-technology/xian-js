@@ -1,5 +1,5 @@
 import { concatBytes, bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import { base64ToBytes, utf8ToBytes } from "../encoding.js";
+import { base64ToBytes, binaryStringToBytes, utf8ToBytes } from "../encoding.js";
 import { assertUnicode } from "../runtime-wire.js";
 import type { MatRiCTScope } from "./types.js";
 
@@ -12,7 +12,15 @@ export function fixedHex(s: string, size: number): Uint8Array {
     throw Error("invalid lowercase hex");
   return hexToBytes(s);
 }
+// Typed-array Base64 is available on newer browsers and Node. Keep the
+// string path for deployed WebViews which only expose atob and btoa.
+const base64Array = Uint8Array as typeof Uint8Array & {
+  fromBase64?: (value: string) => Uint8Array;
+  prototype: { toBase64?: () => string };
+};
 export function b64(raw: Uint8Array): string {
+  if (base64Array.prototype.toBase64)
+    return base64Array.prototype.toBase64.call(raw);
   let s = "";
   for (let i = 0; i < raw.length; i += 8192)
     s += String.fromCharCode(...raw.subarray(i, i + 8192));
@@ -21,7 +29,15 @@ export function b64(raw: Uint8Array): string {
 export function binary(input: string, size: number): Uint8Array {
   if (typeof input !== "string" || input.length !== 4 * Math.ceil(size / 3))
     throw Error("invalid binary length");
-  const raw = base64ToBytes(input);
+  if (!base64Array.fromBase64 && typeof atob === "function") {
+    const decoded = atob(input);
+    if (decoded.length !== size || btoa(decoded) !== input)
+      throw Error("noncanonical base64");
+    return binaryStringToBytes(decoded);
+  }
+  const raw = base64Array.fromBase64
+    ? base64Array.fromBase64(input)
+    : base64ToBytes(input);
   if (raw.length !== size || b64(raw) !== input)
     throw Error("noncanonical base64");
   return raw;

@@ -32,9 +32,16 @@ export function hexToBytes(value: string): Uint8Array {
   return out;
 }
 
+/** Copy the one-byte code units returned by atob without an intermediate JS array. */
+export function binaryStringToBytes(decoded: string): Uint8Array {
+  const bytes = new Uint8Array(decoded.length);
+  for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
+  return bytes;
+}
+
 export function base64ToBytes(value: string): Uint8Array {
   if (typeof atob === "function") {
-    return Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
+    return binaryStringToBytes(atob(value));
   }
 
   // Node.js runtimes that pre-date the global atob (added in Node 16) still

@@ -439,3 +439,53 @@ it("rejects a public withdrawal amount or destination different from the reviewe
     ).rejects.toThrow(/reviewed/);
   }
 });
+
+it("invalidates an earlier review when another session prepares a deposit at the same checkpoint", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { createMatRiCTProver, executeMatRiCTWallet } = await import(
+    "../src/matrict/index.js"
+  );
+  const prover = await createMatRiCTProver(
+    await readFile(new URL("../assets/xian_matrict_n50.wasm", import.meta.url)),
+  );
+  const password = "disposable test wallet";
+  const created = await executeMatRiCTWallet({
+    version: 1,
+    op: "create",
+    scope,
+    password,
+  });
+  if (!created.ok) throw Error(created.error);
+  let stored = JSON.stringify(created.backup);
+  const send = vi.fn(async () => ({ hash: "test", finalized: true }));
+  const host: import("../src/matrict-product.js").PrivatePaymentHost = {
+    scope,
+    sender: "e".repeat(64),
+    current: async () => {},
+    read: async () => stored,
+    save: async (previous, next) => {
+      if (previous !== stored) throw Error("stale write");
+      stored = next;
+    },
+    history: async () => ({
+      height: "1",
+      history: { height: 1, block_hash: "1".repeat(64), notes: [], spent: [] },
+    }),
+    execute: (request) => executeMatRiCTWallet(request, { prover }),
+    send,
+  };
+  const first = new PrivatePaymentSession(host),
+    second = new PrivatePaymentSession(host);
+  const intent = {
+    op: "deposit" as const,
+    amount: "23",
+    recipient: "",
+    chi: 100,
+  };
+  const a = await first.prepare(password, intent);
+  const b = await second.prepare(password, intent);
+  await expect(first.approve(a.id)).rejects.toThrow("changed after review");
+  expect(send).not.toHaveBeenCalled();
+  await second.approve(b.id);
+  expect(send).toHaveBeenCalledTimes(1);
+}, 60_000);
