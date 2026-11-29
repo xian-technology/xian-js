@@ -9,6 +9,29 @@ const scope = {
   pool: "con_native_shielded_pool" as const,
   pool_id: "a".repeat(64),
 };
+// Public-only frames with empty proof fields exercise the wallet review parser.
+function publicRecord(
+  op: "deposit" | "pay" | "withdraw",
+  amount = 0n,
+  recipient = "0".repeat(64),
+) {
+  const output = 3584 + 4480 + 1605;
+  const payBody = 5 + 48 + 400 + 64 + 2 * output + 66864;
+  const attestations = 2 * (1952 + 3309);
+  const bytes = Buffer.alloc(
+    op === "deposit"
+      ? 5 + 2 * output + 2 * 469
+      : payBody + attestations + (op === "withdraw" ? 32 + 469 : 0),
+  );
+  bytes.write("XMP1");
+  bytes[4] = { deposit: 1, pay: 2, withdraw: 3 }[op];
+  if (op === "deposit") bytes.writeBigUInt64LE(amount, 5 + 2 * output);
+  if (op === "withdraw") {
+    Buffer.from(recipient, "hex").copy(bytes, payBody);
+    bytes.writeBigUInt64LE(amount, payBody + 32);
+  }
+  return bytes.toString("base64");
+}
 function setup() {
   let backup: string | null = null;
   let unlocked = true;
@@ -16,7 +39,7 @@ function setup() {
   const tx = {
     contract: scope.pool,
     function: "pay",
-    kwargs: { record: "AQ==" },
+    kwargs: { record: publicRecord("pay") },
   };
   const session = new PrivatePaymentSession({
     scope,
@@ -234,7 +257,7 @@ it("resumes an interrupted deposit from the original signed bytes in a new walle
   const call = {
     contract: scope.pool,
     function: "deposit",
-    kwargs: { record: "AQ==" },
+    kwargs: { record: publicRecord("deposit", 13n) },
   };
   const signed = {
     metadata: { signature: "c".repeat(128) },
@@ -327,4 +350,92 @@ it("resumes an interrupted deposit from the original signed bytes in a new walle
   expect(submit).toHaveBeenCalledTimes(1);
   expect(prove).toHaveBeenCalledTimes(1);
   expect(history).toHaveBeenCalledTimes(3);
+});
+
+it("reviews exact public currency allowances including a zero revocation separately from deposits", async () => {
+  const send = vi.fn(async () => ({ hash: "approved", finalized: true }));
+  const execute = vi.fn(async () => {
+    throw Error("An allowance does not use wallet witnesses");
+  });
+  const session = new PrivatePaymentSession({
+    sender: "b".repeat(64),
+    scope,
+    read: async () => "{}",
+    save: async () => {},
+    current: async () => {},
+    history: async () => ({
+      height: "1",
+      history: { height: 1, block_hash: "a".repeat(64), notes: [], spent: [] },
+    }),
+    send,
+    execute,
+  });
+  for (const [atoms, decimal] of [
+    ["123000001", "1.23000001"],
+    ["0", "0"],
+  ]) {
+    const review = await session.prepare("", {
+      op: "allowance",
+      amount: atoms!,
+      recipient: "",
+      chi: 300,
+    });
+    expect(review.recipient).toBe(scope.pool);
+    expect(review.chi).toBe(300);
+    await session.approve(review.id);
+    expect(send).toHaveBeenLastCalledWith(
+      {
+        contract: "currency",
+        function: "approve",
+        kwargs: { to: scope.pool, amount: { __fixed__: decimal } },
+      },
+      300,
+    );
+  }
+  expect(execute).not.toHaveBeenCalled();
+  await expect(
+    session.prepare("", {
+      op: "allowance",
+      amount: "1",
+      recipient: "evil",
+      chi: 1,
+    }),
+  ).rejects.toThrow(/destination/);
+});
+it("rejects a public withdrawal amount or destination different from the reviewed intent", async () => {
+  const session = new PrivatePaymentSession({
+    sender: "b".repeat(64),
+    scope,
+    read: async () => "{}",
+    save: async () => {},
+    current: async () => {},
+    history: async () => ({
+      height: "1",
+      history: { height: 1, block_hash: "a".repeat(64), notes: [], spent: [] },
+    }),
+    send: async () => {
+      throw Error("never");
+    },
+    execute: async () => ({
+      ok: true,
+      transaction: {
+        contract: scope.pool,
+        function: "withdraw",
+        kwargs: { record: publicRecord("withdraw", 7n, "a".repeat(64)) },
+      },
+    }),
+  });
+  for (const [amount, recipient] of [
+    ["8", "a".repeat(64)],
+    ["7", "b".repeat(64)],
+  ]) {
+    await expect(
+      session.prepare("pw", {
+        op: "withdraw",
+        amount: amount!,
+        recipient: recipient!,
+        chi: 1,
+      }),
+    ).rejects.toThrow(/reviewed/);
+  }
 });

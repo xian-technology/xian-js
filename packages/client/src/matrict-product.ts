@@ -1,3 +1,5 @@
+import { inspect } from "./matrict/records.js";
+import { fixed } from "./numeric.js";
 import { base64ToBytes } from "./encoding.js";
 import { TxNotFoundError } from "./errors.js";
 import {
@@ -22,7 +24,8 @@ export interface PrivatePaymentScope {
   pool_id: string;
 }
 
-export type PrivatePaymentOperation = "deposit" | "transfer" | "withdraw";
+export type PrivatePaymentOperation =
+  "allowance" | "deposit" | "transfer" | "withdraw";
 export interface PrivatePaymentIntent {
   op: PrivatePaymentOperation;
   /** Decimal integer in the native pool's atomic units. */
@@ -40,7 +43,7 @@ export interface PrivatePaymentReview extends PrivatePaymentIntent {
 export interface PrivatePaymentCall {
   contract: string;
   function: string;
-  kwargs: { record: string };
+  kwargs: Record<string, unknown>;
 }
 export interface PrivatePaymentReceipt {
   failed?: boolean;
@@ -72,7 +75,11 @@ export interface PrivatePaymentHost {
   send(call: PrivatePaymentCall, chi: number): Promise<PrivatePaymentReceipt>;
 }
 
-export function parsePrivateXianAmount(text: string, decimals = 8): string {
+export function parsePrivateXianAmount(
+  text: string,
+  decimals = 8,
+  allowZero = false,
+): string {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18)
     throw Error("Invalid native XIAN denomination");
   if (!/^(0|[1-9][0-9]{0,19})(?:\.[0-9]+)?$/.test(text))
@@ -81,7 +88,7 @@ export function parsePrivateXianAmount(text: string, decimals = 8): string {
   if (fraction.length > decimals)
     throw Error("Amount exceeds native XIAN precision");
   const units = BigInt(whole! + fraction.padEnd(decimals, "0"));
-  if (units < 1n || units > 0x7fffffffffffffffn)
+  if ((!allowZero && units < 1n) || units > 0x7fffffffffffffffn)
     throw Error("Amount outside the native payment range");
   return units.toString();
 }
@@ -198,39 +205,69 @@ export class PrivatePaymentSession {
     return this.exclusive(async () => {
       this.review = null;
       if (
-        !/^[1-9][0-9]{0,19}$/.test(intent.amount) ||
+        !/^(0|[1-9][0-9]{0,19})$/.test(intent.amount) ||
+        (intent.amount === "0" && intent.op !== "allowance") ||
         BigInt(intent.amount) > 0x7fffffffffffffffn
       )
         throw Error("Invalid positive atomic XIAN amount");
       if (!Number.isSafeInteger(intent.chi) || intent.chi < 1)
         throw Error("Enter an exact positive maximum chi");
       if (
-        (!intent.recipient && intent.op !== "deposit") ||
+        (!intent.recipient &&
+          intent.op !== "deposit" &&
+          intent.op !== "allowance") ||
+        (intent.op === "allowance" && !!intent.recipient) ||
         (intent.op === "withdraw" && !/^[0-9a-f]{64}$/.test(intent.recipient))
       )
         throw Error("Invalid payment destination");
       const backup = await this.stored();
       const { height, history } = await this.host.history();
-      const result = await this.run(intent.op, password, backup, {
-        amount: intent.amount,
-        ...(intent.recipient ? { recipient: intent.recipient } : {}),
-        history,
-      });
-      const call = result.transaction;
-      if (
-        !call ||
-        call.contract !== this.host.scope.pool ||
-        call.function !== (intent.op === "transfer" ? "pay" : intent.op) ||
-        typeof call.kwargs?.record !== "string" ||
-        Object.keys(call.kwargs).length !== 1
-      )
-        throw Error("Local prover returned an unexpected native payment call");
-      const saved =
-        result.backup === undefined
-          ? backup
-          : await this.save(backup, result.backup);
+      let call: PrivatePaymentCall,
+        saved = backup;
+      if (intent.op === "allowance") {
+        const digits = intent.amount.padStart(9, "0");
+        call = {
+          contract: "currency",
+          function: "approve",
+          kwargs: {
+            to: this.host.scope.pool,
+            amount: fixed(digits.slice(0, -8) + "." + digits.slice(-8)),
+          },
+        };
+      } else {
+        const result = await this.run(intent.op, password, backup, {
+          amount: intent.amount,
+          ...(intent.recipient ? { recipient: intent.recipient } : {}),
+          history,
+        });
+        const payment = result.transaction;
+        if (
+          !payment ||
+          payment.contract !== this.host.scope.pool ||
+          payment.function !== (intent.op === "transfer" ? "pay" : intent.op) ||
+          typeof payment.kwargs?.record !== "string" ||
+          Object.keys(payment.kwargs).length !== 1
+        )
+          throw Error(
+            "Local prover returned an unexpected native payment call",
+          );
+        const publicRecord = inspect(payment.kwargs.record);
+        if (
+          publicRecord.operation !== payment.function ||
+          (publicRecord.operation !== "pay" &&
+            publicRecord.amount !== intent.amount) ||
+          (publicRecord.operation === "withdraw" &&
+            publicRecord.recipient !== intent.recipient)
+        )
+          throw Error("Private record does not match the reviewed payment");
+        call = payment;
+        if (result.backup !== undefined)
+          saved = await this.save(backup, result.backup);
+      }
       const view = {
         ...intent,
+        recipient:
+          intent.op === "allowance" ? this.host.scope.pool : intent.recipient,
         id: globalThis.crypto.randomUUID(),
         scope: { ...this.host.scope },
         height,
@@ -685,13 +722,28 @@ export async function recoverPrivatePayment(
     "xian_vm_v2",
   ) as XianSignedTransaction;
   const prepared = prepareTransaction(tx, "xian_vm_v2");
+  const allowance =
+    tx.payload.contract === "currency" &&
+    tx.payload.function === "approve" &&
+    Object.keys(tx.payload.kwargs).length === 2 &&
+    tx.payload.kwargs.to === "con_native_shielded_pool" &&
+    typeof (tx.payload.kwargs.amount as { __fixed__?: unknown })?.__fixed__ ===
+      "string";
+  if (allowance)
+    parsePrivateXianAmount(
+      (tx.payload.kwargs.amount as { __fixed__: string }).__fixed__,
+      8,
+      true,
+    );
+  const poolCall =
+    tx.payload.contract === "con_native_shielded_pool" &&
+    ["deposit", "pay", "withdraw"].includes(tx.payload.function);
   if (
     prepared.txHash !== pending.hash ||
     prepared.rpcBase64 !== pending.wire ||
     tx.payload.sender !== sender ||
     tx.payload.chain_id !== pin.chain_id ||
-    tx.payload.contract !== "con_native_shielded_pool" ||
-    !["deposit", "pay", "withdraw"].includes(tx.payload.function)
+    (!poolCall && !allowance)
   )
     throw Error(
       "Pending private transaction does not match this fee payer or network",
