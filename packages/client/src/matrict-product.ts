@@ -1,0 +1,588 @@
+import type {
+  MatRiCTHistory,
+  MatRiCTOperation,
+  MatRiCTRequest,
+} from "./matrict/types.js";
+/** Wallet product boundary. Secrets and proofs run locally, only a public contract call reaches send. */
+export interface PrivatePaymentScope {
+  chain_id: string;
+  pool: "con_native_shielded_pool";
+  pool_id: string;
+}
+
+export type PrivatePaymentOperation = "deposit" | "transfer" | "withdraw";
+export interface PrivatePaymentIntent {
+  op: PrivatePaymentOperation;
+  /** Decimal integer in the native pool's atomic units. */
+  amount: string;
+  recipient: string;
+  /** Maximum Xian execution budget explicitly approved by the fee payer. */
+  chi: number;
+}
+export interface PrivatePaymentReview extends PrivatePaymentIntent {
+  id: string;
+  sender: string;
+  scope: PrivatePaymentScope;
+  height: string;
+}
+export interface PrivatePaymentCall {
+  contract: string;
+  function: string;
+  kwargs: { record: string };
+}
+export interface PrivatePaymentReceipt {
+  hash: string;
+  finalized: boolean;
+}
+export interface PrivatePaymentEngineResult {
+  ok: boolean;
+  error?: string;
+  backup?: unknown;
+  invoice?: string;
+  balance?: unknown;
+  transaction?: PrivatePaymentCall;
+}
+export type PrivatePaymentEngineRequest = MatRiCTRequest;
+export interface PrivatePaymentHost {
+  scope: PrivatePaymentScope;
+  sender: string;
+  /** Checks unlock generation, account, selected network and trusted checkpoint. */
+  current(): Promise<void>;
+  read(): Promise<string | null>;
+  /** Atomic compare and save. Rejects after another window or device session updates this wallet. */
+  save(previous: string | null, next: string): Promise<void>;
+  /** Validates a complete history against a locally trusted finalized checkpoint. */
+  history(): Promise<{ height: string; history: MatRiCTHistory }>;
+  execute(
+    request: PrivatePaymentEngineRequest,
+  ): Promise<PrivatePaymentEngineResult>;
+  send(call: PrivatePaymentCall, chi: number): Promise<PrivatePaymentReceipt>;
+}
+
+export function parsePrivateXianAmount(text: string, decimals = 8): string {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18)
+    throw Error("Invalid native XIAN denomination");
+  if (!/^(0|[1-9][0-9]{0,19})(?:\.[0-9]+)?$/.test(text))
+    throw Error("Enter a positive XIAN amount");
+  const [whole, fraction = ""] = text.split(".");
+  if (fraction.length > decimals)
+    throw Error("Amount exceeds native XIAN precision");
+  const units = BigInt(whole! + fraction.padEnd(decimals, "0"));
+  if (units < 1n || units > 0x7fffffffffffffffn)
+    throw Error("Amount outside the native payment range");
+  return units.toString();
+}
+
+function packedBackup(value: unknown): string {
+  if (typeof value === "string" && value.length > 0) return value;
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw Error("Missing encrypted private wallet backup");
+  return JSON.stringify(value);
+}
+
+export class PrivatePaymentSession {
+  private review: {
+    view: PrivatePaymentReview;
+    call: PrivatePaymentCall;
+    backup: string;
+  } | null = null;
+  private tail: Promise<void> = Promise.resolve();
+  constructor(private readonly host: PrivatePaymentHost) {}
+
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.tail.then(fn);
+    this.tail = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  }
+  private async run(
+    op: MatRiCTOperation,
+    password: string,
+    previous: string | null,
+    fields: Pick<MatRiCTRequest, "amount" | "recipient" | "history"> = {},
+  ): Promise<PrivatePaymentEngineResult> {
+    await this.host.current();
+    const result = await this.host.execute({
+      version: 1,
+      op,
+      password,
+      scope: this.host.scope,
+      ...fields,
+      ...(previous === null ? {} : { backup: JSON.parse(previous) }),
+    });
+    if (!result.ok) throw Error(result.error || "Private payment failed");
+    await this.host.current();
+    return result;
+  }
+  private async stored(): Promise<string> {
+    await this.host.current();
+    const value = await this.host.read();
+    if (!value) throw Error("Create or restore a private wallet first");
+    return value;
+  }
+  private async save(previous: string | null, next: unknown): Promise<string> {
+    const box = packedBackup(next);
+    await this.host.current();
+    await this.host.save(previous, box);
+    return box;
+  }
+  /** Offline operations; only encrypted boxes leave the local engine. */
+  create(password: string): Promise<void> {
+    return this.exclusive(async () => {
+      await this.host.current();
+      if ((await this.host.read()) !== null)
+        throw Error("Private wallet already exists for this pool");
+      await this.save(null, (await this.run("create", password, null)).backup);
+    });
+  }
+  restore(password: string, file: string): Promise<void> {
+    return this.exclusive(async () => {
+      await this.host.current();
+      const current = await this.host.read();
+      if (current !== null && current !== file)
+        throw Error("A private wallet already exists for this pool");
+      const restored = await this.run("restore", password, file);
+      await this.save(current, restored.backup ?? file);
+    });
+  }
+  exportBackup(): Promise<string> {
+    return this.stored();
+  }
+  invoice(password: string): Promise<string> {
+    return this.exclusive(async () => {
+      const previous = await this.stored();
+      await this.host.history();
+      const result = await this.run("invoice", password, previous);
+      if (typeof result.invoice !== "string" || !result.invoice)
+        throw Error("Missing private payment invoice");
+      await this.save(previous, result.backup);
+      return result.invoice;
+    });
+  }
+  private async sync(password: string) {
+    const previous = await this.stored();
+    const { height, history } = await this.host.history();
+    const result = await this.run("sync", password, previous, { history });
+    const backup = await this.save(previous, result.backup ?? previous);
+    return { height, history, backup, balance: result.balance };
+  }
+  balance(password: string): Promise<{ height: string; balance: unknown }> {
+    return this.exclusive(async () => {
+      const { height, backup, balance } = await this.sync(password);
+      return {
+        height,
+        balance:
+          balance ?? (await this.run("balance", password, backup)).balance,
+      };
+    });
+  }
+  prepare(
+    password: string,
+    intent: PrivatePaymentIntent,
+  ): Promise<PrivatePaymentReview> {
+    return this.exclusive(async () => {
+      this.review = null;
+      if (
+        !/^[1-9][0-9]{0,19}$/.test(intent.amount) ||
+        BigInt(intent.amount) > 0x7fffffffffffffffn
+      )
+        throw Error("Invalid positive atomic XIAN amount");
+      if (!Number.isSafeInteger(intent.chi) || intent.chi < 1)
+        throw Error("Enter an exact positive maximum chi");
+      if (
+        (!intent.recipient && intent.op !== "deposit") ||
+        (intent.op === "withdraw" && !/^[0-9a-f]{64}$/.test(intent.recipient))
+      )
+        throw Error("Invalid payment destination");
+      const backup = await this.stored();
+      const { height, history } = await this.host.history();
+      const result = await this.run(intent.op, password, backup, {
+        amount: intent.amount,
+        ...(intent.recipient ? { recipient: intent.recipient } : {}),
+        history,
+      });
+      const call = result.transaction;
+      if (
+        !call ||
+        call.contract !== this.host.scope.pool ||
+        call.function !== (intent.op === "transfer" ? "pay" : intent.op) ||
+        typeof call.kwargs?.record !== "string" ||
+        Object.keys(call.kwargs).length !== 1
+      )
+        throw Error("Local prover returned an unexpected native payment call");
+      const saved =
+        result.backup === undefined
+          ? backup
+          : await this.save(backup, result.backup);
+      const view = {
+        ...intent,
+        id: globalThis.crypto.randomUUID(),
+        scope: { ...this.host.scope },
+        height,
+        sender: this.host.sender,
+      };
+      this.review = { view, call, backup: saved };
+      return { ...view, scope: { ...view.scope } };
+    });
+  }
+  approve(id: string): Promise<PrivatePaymentReceipt> {
+    return this.exclusive(async () => {
+      const pending = this.review;
+      this.review = null;
+      if (!pending || pending.view.id !== id)
+        throw Error("Review this private payment again");
+      if ((await this.stored()) !== pending.backup)
+        throw Error("Private wallet changed after review");
+      await this.host.current();
+      return this.host.send(pending.call, pending.view.chi);
+    });
+  }
+  cancel(): void {
+    this.review = null;
+  }
+}
+
+/** An explicit operator-selected validating endpoint. The chain cannot silently enable this trust. */
+export interface PrivateNodePin {
+  version: 1;
+  trust: "validating-node";
+  rpc_url: string;
+  chain_id: string;
+  pool_id: string;
+  first_block_hash: string;
+  height?: string;
+  app_hash?: string;
+}
+export type StoredPrivateProfile = {
+  network: string;
+  pin: PrivateNodePin;
+  backup: string | null;
+};
+export function parsePrivateNodePin(raw: unknown): PrivateNodePin {
+  const p = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (
+    !p ||
+    p.version !== 1 ||
+    p.trust !== "validating-node" ||
+    typeof p.chain_id !== "string" ||
+    !/^[\x21-\x7e]{1,50}$/.test(p.chain_id) ||
+    typeof p.pool_id !== "string" ||
+    !/^[0-9a-f]{64}$/.test(p.pool_id) ||
+    typeof p.first_block_hash !== "string" ||
+    !/^[0-9a-f]{64}$/.test(p.first_block_hash) ||
+    typeof p.rpc_url !== "string"
+  )
+    throw Error("Invalid validating node profile");
+  const url = new URL(p.rpc_url);
+  const loop = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+  if (
+    (url.protocol !== "https:" && !(url.protocol === "http:" && loop)) ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.search
+  )
+    throw Error("Use HTTPS or your loopback validating node");
+  if (
+    (p.height !== undefined || p.app_hash !== undefined) &&
+    (typeof p.height !== "string" ||
+      !/^[1-9][0-9]{0,18}$/.test(p.height) ||
+      typeof p.app_hash !== "string" ||
+      !/^[0-9a-f]{64}$/.test(p.app_hash))
+  )
+    throw Error("Invalid finalized height and app hash");
+  return {
+    version: 1,
+    trust: "validating-node",
+    rpc_url: url.href,
+    chain_id: p.chain_id,
+    pool_id: p.pool_id,
+    first_block_hash: p.first_block_hash,
+    ...(p.height === undefined
+      ? {}
+      : { height: p.height, app_hash: p.app_hash }),
+  };
+}
+export function parsePrivateProfiles(raw: unknown): StoredPrivateProfile[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 128)
+    throw Error("Invalid private wallet profiles");
+  const seen = new Set<string>();
+  return raw.map((item) => {
+    if (
+      !item ||
+      typeof item.network !== "string" ||
+      !item.network ||
+      seen.has(item.network) ||
+      (item.backup !== null &&
+        (typeof item.backup !== "string" || !item.backup))
+    )
+      throw Error("Damaged private wallet storage");
+    seen.add(item.network);
+    return {
+      network: item.network,
+      pin: parsePrivateNodePin(item.pin),
+      backup: item.backup,
+    };
+  });
+}
+export interface PrivateWalletIdentity {
+  network: string;
+  rpcUrl: string;
+  expectedChain?: string;
+  sender: string;
+  lease: string;
+}
+export type PrivateWalletCommand =
+  | { action: "status" }
+  | { action: "configure"; file: string }
+  | { action: "create" | "invoice" | "balance"; password: string }
+  | { action: "restore"; password: string; file: string }
+  | {
+      action: "restoreOffline";
+      password: string;
+      file: string;
+      profile: string;
+    }
+  | { action: "export" | "cancel" }
+  | { action: "prepare"; password: string; intent: PrivatePaymentIntent }
+  | { action: "approve"; id: string };
+export interface PrivateWalletResult {
+  configured?: boolean;
+  exists?: boolean;
+  scope?: PrivatePaymentScope;
+  invoice?: string;
+  backup?: string;
+  balance?: unknown;
+  height?: string;
+  review?: PrivatePaymentReview;
+  receipt?: PrivatePaymentReceipt;
+}
+export interface PrivateWalletPlatform {
+  identity(): Promise<PrivateWalletIdentity>;
+  read(network: string): Promise<StoredPrivateProfile | null>;
+  save(
+    network: string,
+    previous: StoredPrivateProfile | null,
+    next: StoredPrivateProfile,
+  ): Promise<void>;
+  history(pin: PrivateNodePin): ReturnType<PrivatePaymentHost["history"]>;
+  execute: PrivatePaymentHost["execute"];
+  send(
+    call: PrivatePaymentCall,
+    chi: number,
+    current: () => Promise<void>,
+  ): Promise<PrivatePaymentReceipt>;
+}
+/** One host per unlocked UI/worker. Replacing the host invalidates every outstanding review. */
+export class PrivateWalletProduct {
+  private active?: {
+    identity: string;
+    pin: string;
+    session: PrivatePaymentSession;
+  };
+  private tail: Promise<void> = Promise.resolve();
+  constructor(private readonly platform: PrivateWalletPlatform) {}
+  run(command: PrivateWalletCommand): Promise<PrivateWalletResult> {
+    const run = this.tail.then(() => this.dispatch(command));
+    this.tail = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  }
+  private async dispatch(
+    cmd: PrivateWalletCommand,
+  ): Promise<PrivateWalletResult> {
+    const host = this.platform,
+      user = await host.identity(),
+      identity = JSON.stringify(user);
+    const record = await host.read(user.network);
+    if (cmd.action === "status")
+      return {
+        configured: !!record,
+        exists: !!record?.backup,
+        ...(record
+          ? {
+              scope: {
+                chain_id: record.pin.chain_id,
+                pool: "con_native_shielded_pool",
+                pool_id: record.pin.pool_id,
+              },
+            }
+          : {}),
+      };
+    if (cmd.action === "configure" || cmd.action === "restoreOffline") {
+      const pin = parsePrivateNodePin(
+        cmd.action === "configure" ? cmd.file : cmd.profile,
+      );
+      if (
+        pin.rpc_url !== new URL(user.rpcUrl).href ||
+        (user.expectedChain && user.expectedChain !== pin.chain_id)
+      )
+        throw Error(
+          "Private profile does not match the selected wallet network",
+        );
+      if (
+        record?.backup &&
+        (record.pin.chain_id !== pin.chain_id ||
+          record.pin.pool_id !== pin.pool_id ||
+          record.pin.first_block_hash !== pin.first_block_hash)
+      )
+        throw Error("An existing private wallet is bound to a different pool");
+      let backup = record?.backup ?? null;
+      if (cmd.action === "configure") {
+        await host.history(pin);
+      } else {
+        if (backup !== null && backup !== cmd.file)
+          throw Error("A private wallet already exists for this pool");
+        const scope = {
+          pool: "con_native_shielded_pool" as const,
+          chain_id: pin.chain_id,
+          pool_id: pin.pool_id,
+        };
+        const result = await host.execute({
+          version: 1,
+          op: "restore",
+          scope,
+          password: cmd.password,
+          backup: JSON.parse(cmd.file),
+        });
+        if (!result.ok)
+          throw Error(result.error || "Private backup failed authentication");
+        backup = packedBackup(result.backup);
+      }
+      if (identity !== JSON.stringify(await host.identity()))
+        throw Error("Wallet changed during network verification");
+      await host.save(user.network, record, {
+        network: user.network,
+        pin,
+        backup,
+      });
+      this.active = undefined;
+      return { configured: true, exists: !!backup };
+    }
+    if (!record)
+      throw Error(
+        "Private XIAN is disabled. Configure a trusted validating node first.",
+      );
+    if (
+      record.pin.rpc_url !== new URL(user.rpcUrl).href ||
+      (user.expectedChain && user.expectedChain !== record.pin.chain_id)
+    )
+      throw Error(
+        "Reconfigure the private profile for the selected wallet network",
+      );
+    const pinKey = JSON.stringify(record.pin);
+    if (
+      !this.active ||
+      this.active.identity !== identity ||
+      this.active.pin !== pinKey
+    ) {
+      const current = async () => {
+        if (
+          identity !== JSON.stringify(await host.identity()) ||
+          pinKey !== JSON.stringify((await host.read(user.network))?.pin)
+        )
+          throw Error("Wallet locked, private profile or fee payer changed");
+      };
+      const session = new PrivatePaymentSession({
+        sender: user.sender,
+        scope: {
+          chain_id: record.pin.chain_id,
+          pool: "con_native_shielded_pool",
+          pool_id: record.pin.pool_id,
+        },
+        current,
+        read: async () => (await host.read(user.network))?.backup ?? null,
+        save: async (previous, backup) => {
+          const latest = await host.read(user.network);
+          if (
+            !latest ||
+            latest.backup !== previous ||
+            JSON.stringify(latest.pin) !== pinKey
+          )
+            throw Error("Private wallet changed");
+          await host.save(user.network, latest, { ...latest, backup });
+        },
+        history: () => host.history(record.pin),
+        execute: (req) => host.execute(req),
+        send: (call, chi) => host.send(call, chi, current),
+      });
+      this.active = { identity, pin: pinKey, session };
+    }
+    const { session } = this.active;
+    switch (cmd.action) {
+      case "create":
+        await session.create(cmd.password);
+        return { exists: true };
+      case "restore":
+        await session.restore(cmd.password, cmd.file);
+        return { exists: true };
+      case "export":
+        return { backup: await session.exportBackup() };
+      case "invoice":
+        return { invoice: await session.invoice(cmd.password) };
+      case "balance":
+        return await session.balance(cmd.password);
+      case "prepare":
+        return { review: await session.prepare(cmd.password, cmd.intent) };
+      case "approve":
+        return { receipt: await session.approve(cmd.id) };
+      case "cancel":
+        session.cancel();
+        return {};
+    }
+  }
+}
+
+export function privateHistoryOptions(pin: PrivateNodePin) {
+  const base = { first_block_hash: pin.first_block_hash };
+  const trust =
+    pin.height === undefined
+      ? { mode: "trusted_validating_node" as const, ...base }
+      : {
+          mode: "pinned_app_hash" as const,
+          ...base,
+          height: Number(pin.height),
+          app_hash: pin.app_hash!,
+        };
+  if ("height" in trust && !Number.isSafeInteger(trust.height))
+    throw Error("Checkpoint height too large");
+  return {
+    rpcUrl: pin.rpc_url,
+    scope: {
+      chain_id: pin.chain_id,
+      pool: "con_native_shielded_pool" as const,
+      pool_id: pin.pool_id,
+    },
+    trust,
+  };
+}
+
+export function privatePaymentReceipt(result: {
+  accepted: boolean | null;
+  submitted: boolean;
+  finalized: boolean;
+  txHash?: string;
+  receipt?: { success: boolean; message?: unknown };
+  message?: unknown;
+}): PrivatePaymentReceipt {
+  if (
+    !result.submitted ||
+    result.accepted === false ||
+    result.receipt?.success === false ||
+    !result.txHash
+  )
+    throw Error(
+      typeof result.message === "string"
+        ? result.message
+        : "Private XIAN transaction rejected",
+    );
+  return {
+    hash: result.txHash,
+    finalized: result.finalized && result.receipt?.success === true,
+  };
+}

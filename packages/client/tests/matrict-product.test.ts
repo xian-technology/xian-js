@@ -1,0 +1,207 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  PrivatePaymentSession,
+  parsePrivateXianAmount,
+} from "../src/matrict-product.js";
+
+const scope = {
+  chain_id: "test-local",
+  pool: "con_native_shielded_pool" as const,
+  pool_id: "a".repeat(64),
+};
+function setup() {
+  let backup: string | null = null;
+  let unlocked = true;
+  const order: string[] = [];
+  const tx = {
+    contract: scope.pool,
+    function: "pay",
+    kwargs: { record: "AQ==" },
+  };
+  const session = new PrivatePaymentSession({
+    scope,
+    sender: "b".repeat(64),
+    current: async () => {
+      if (!unlocked) throw Error("locked");
+    },
+    read: async () => backup,
+    save: async (prev, next) => {
+      if (backup !== prev) throw Error("wallet changed");
+      backup = next;
+      order.push("save");
+    },
+    history: async () => ({
+      height: "18",
+      history: { height: 18, block_hash: "c".repeat(64), notes: [], spent: [] },
+    }),
+    execute: async (req) => {
+      order.push(req.op);
+      if (req.op === "create" || req.op === "restore")
+        return { ok: true, backup: { ciphertext: "box1" } };
+      if (req.op === "sync")
+        return { ok: true, backup: { ciphertext: "synced" }, balance: "240" };
+      if (req.op === "invoice")
+        return {
+          ok: true,
+          backup: { ciphertext: "box2" },
+          invoice: "new-invoice",
+        };
+      return { ok: true, backup: { ciphertext: "prepared" }, transaction: tx };
+    },
+    send: vi.fn(async () => {
+      order.push("send");
+      return { hash: "tx1", finalized: true };
+    }),
+  });
+  return {
+    session,
+    order,
+    lock: () => {
+      unlocked = false;
+    },
+    backup: () => backup,
+  };
+}
+describe("private wallet product session", () => {
+  it("persists the new private wallet and invoice before exposing either", async () => {
+    const { session, order, backup } = setup();
+    await session.create("password");
+    await expect(session.invoice("password")).resolves.toBe("new-invoice");
+    expect(order).toEqual(["create", "save", "invoice", "save"]);
+    expect(JSON.parse(backup()!)).toEqual({ ciphertext: "box2" });
+    await expect(session.create("password")).rejects.toThrow(/already/);
+  });
+  it("requires authenticated fresh sync, saves change, and only sends after review", async () => {
+    const { session, order } = setup();
+    await session.create("password");
+    const review = await session.prepare("password", {
+      op: "transfer",
+      amount: "13",
+      recipient: "inv",
+      chi: 100,
+    });
+    expect(review).toMatchObject({
+      amount: "13",
+      recipient: "inv",
+      sender: "b".repeat(64),
+      chi: 100,
+    });
+    expect(order).toEqual(["create", "save", "transfer", "save"]);
+    await expect(session.approve(review.id)).resolves.toEqual({
+      hash: "tx1",
+      finalized: true,
+    });
+    await expect(session.approve(review.id)).rejects.toThrow(/review/i);
+    expect(order.at(-1)).toBe("send");
+  });
+  it("refuses a transaction approved after the wallet locks", async () => {
+    const { session, lock, order } = setup();
+    await session.create("password");
+    const review = await session.prepare("password", {
+      op: "transfer",
+      amount: "13",
+      recipient: "inv",
+      chi: 100,
+    });
+    lock();
+    await expect(session.approve(review.id)).rejects.toThrow("locked");
+    expect(order).not.toContain("send");
+  });
+  it("converts exact native decimal XIAN without float or truncation", () => {
+    expect(parsePrivateXianAmount("12.00000001")).toBe("1200000001");
+    for (const raw of ["0", "1e2", "1.000000001", "-2", "0xFF"])
+      expect(() => parsePrivateXianAmount(raw)).toThrow();
+  });
+});
+
+import {
+  PrivateWalletProduct,
+  type PrivateWalletPlatform,
+  type StoredPrivateProfile,
+} from "../src/matrict-product.js";
+describe("private product network profile and offline restoration", () => {
+  const pin = {
+    version: 1,
+    trust: "validating-node",
+    rpc_url: "http://127.0.0.1:26657/",
+    chain_id: scope.chain_id,
+    pool_id: scope.pool_id,
+    first_block_hash: "c".repeat(64),
+  };
+  function app() {
+    let saved: StoredPrivateProfile | null = null;
+    const user = {
+      network: "local",
+      rpcUrl: pin.rpc_url,
+      expectedChain: pin.chain_id,
+      sender: "0".repeat(64),
+      lease: "1",
+    };
+    const history = vi.fn<PrivateWalletPlatform["history"]>(async () => {
+      throw Error("offline");
+    });
+    const instance = new PrivateWalletProduct({
+      identity: async () => ({ ...user }),
+      read: async () => saved,
+      save: async (_, prev, next) => {
+        expect(prev).toEqual(saved);
+        saved = next;
+      },
+      history,
+      execute: async (req) =>
+        req.op === "restore" && req.password === "pw"
+          ? { ok: true, backup: req.backup }
+          : { ok: false, error: "bad password" },
+      send: async () => {
+        throw Error("never send");
+      },
+    });
+    return { instance, history, user, saved: () => saved };
+  }
+  it("restores and re-exports an authenticated encrypted backup offline; requires live validation before receiving", async () => {
+    const { instance, history } = app();
+    const box = JSON.stringify({ ciphertext: "encrypted" });
+    await expect(
+      instance.run({
+        action: "restoreOffline",
+        file: box,
+        profile: JSON.stringify(pin),
+        password: "bad",
+      }),
+    ).rejects.toThrow("bad password");
+    expect(await instance.run({ action: "status" })).toEqual({
+      configured: false,
+      exists: false,
+    });
+    await instance.run({
+      action: "restoreOffline",
+      file: box,
+      profile: JSON.stringify(pin),
+      password: "pw",
+    });
+    expect(await instance.run({ action: "export" })).toEqual({ backup: box });
+    expect(history).not.toHaveBeenCalled();
+    await expect(
+      instance.run({ action: "invoice", password: "pw" }),
+    ).rejects.toThrow("offline");
+  });
+  it("never accepts an RPC or pool profile read from the wrong network", async () => {
+    const { instance, history } = app();
+    await expect(
+      instance.run({
+        action: "configure",
+        file: JSON.stringify({
+          ...pin,
+          rpc_url: "https://unexpected.invalid/",
+        }),
+      }),
+    ).rejects.toThrow(/selected/);
+    await expect(
+      instance.run({
+        action: "configure",
+        file: JSON.stringify({ ...pin, first_block_hash: "bad" }),
+      }),
+    ).rejects.toThrow(/profile/);
+    expect(history).not.toHaveBeenCalled();
+  });
+});
