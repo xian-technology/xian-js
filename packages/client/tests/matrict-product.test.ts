@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   PrivatePaymentSession,
+  formatPrivateXianAmount,
   parsePrivateXianAmount,
+  readPrivateXianInvoice,
 } from "../src/matrict-product.js";
 
 const scope = {
@@ -134,6 +136,24 @@ describe("private wallet product session", () => {
     expect(parsePrivateXianAmount("12.00000001")).toBe("1200000001");
     for (const raw of ["0", "1e2", "1.000000001", "-2", "0xFF"])
       expect(() => parsePrivateXianAmount(raw)).toThrow();
+  });
+  it("shows exact XIAN for change, whole deposits, and aggregate balances", () => {
+    for (const [atoms, xian] of [
+      ["0", "0"], ["1", "0.00000001"], ["25000000", "0.25"],
+      ["100000000", "1"], ["18446744073709551614", "184467440737.09551614"],
+    ] as const) {
+      expect(formatPrivateXianAmount(atoms)).toBe(xian);
+    }
+    for (const input of ["", "01", "-1", "1.2", "1e2"])
+      expect(() => formatPrivateXianAmount(input)).toThrow();
+  });
+  it("reads a bounded single invoice from a CLI text file or the clipboard", () => {
+    const text = "xmi1:" + Buffer.alloc(9648).toString("base64");
+    for (const end of ["", "\n", "\r\n"]) expect(readPrivateXianInvoice(text + end)).toBe(text);
+    for (const bad of [text.slice(0, -4), text + " ", text + "\n" + text,
+      text.replace("A", "_"), JSON.stringify({ invoice: text }), text + "\n".repeat(32768)]) {
+      expect(() => readPrivateXianInvoice(bad)).toThrow();
+    }
   });
 });
 

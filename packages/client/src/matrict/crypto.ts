@@ -10,6 +10,8 @@ import {
   b64,
   binary,
   fixedHex,
+  INVOICE_RECIPIENT_BYTES,
+  invoiceFrame,
   join,
   random,
   same,
@@ -268,18 +270,15 @@ export function decodeInvoice(
   scope: Uint8Array,
   native: MatRiCTProver,
 ): Recipient[] {
-  if (typeof value !== "string" || !value.startsWith("xmi1:"))
-    throw Error("invalid one-time native XIAN invoice");
-  const size = 32 + 3584 + 1184,
-    raw = binary(value.slice(5), 48 + size * 2);
+  const raw = invoiceFrame(value);
   if (!same(raw.subarray(0, 48), sha3_384(join(domain("INVOICE"), scope))))
     throw Error("invoice belongs to another pool");
   const entries = [0, 1].map((i) => {
-    const p = 48 + i * size;
+    const p = 48 + i * INVOICE_RECIPIENT_BYTES;
     return {
       tag: raw.subarray(p, p + 32),
       pk: raw.subarray(p + 32, p + 3616),
-      view: raw.subarray(p + 3616, p + size),
+      view: raw.subarray(p + 3616, p + INVOICE_RECIPIENT_BYTES),
     };
   });
   if (

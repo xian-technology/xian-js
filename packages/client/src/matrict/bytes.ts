@@ -42,6 +42,13 @@ export function binary(input: string, size: number): Uint8Array {
     throw Error("noncanonical base64");
   return raw;
 }
+
+export const INVOICE_RECIPIENT_BYTES = 32 + 3584 + 1184;
+export function invoiceFrame(value: string): Uint8Array {
+  if (typeof value !== "string" || !value.startsWith("xmi1:"))
+    throw Error("invalid one-time native XIAN invoice");
+  return binary(value.slice(5), 48 + 2 * INVOICE_RECIPIENT_BYTES);
+}
 export function amount(s: unknown): bigint {
   if (
     typeof s !== "string" ||

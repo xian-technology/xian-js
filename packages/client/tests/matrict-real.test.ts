@@ -9,6 +9,7 @@ import {
 } from "../src/matrict/index.js";
 import { b64, hex, random, scopeBytes } from "../src/matrict/bytes.js";
 import { prepare } from "../src/matrict/records.js";
+import { readPrivateXianInvoice } from "../src/matrict-product.js";
 import { emptyCache } from "../src/matrict/crypto.js";
 
 const manifest = new URL("../assets/xian_matrict_n50.wasm", import.meta.url);
@@ -97,7 +98,8 @@ it.runIf(process.env.XIAN_MATRICT_PROOF_TEST === "1" || Boolean(publicDir))("use
       master.fill(0);
     }
   }
-  const recipient = (await api({ op: "invoice", backup: to })).invoice!;
+  const issued = (await api({ op: "invoice", backup: to })).invoice!;
+  const recipient = readPrivateXianInvoice(issued + "\n");
   const pay = (
     await api({
       op: "transfer",

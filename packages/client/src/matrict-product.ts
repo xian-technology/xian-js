@@ -1,4 +1,5 @@
 import { inspect } from "./matrict/records.js";
+import { invoiceFrame } from "./matrict/bytes.js";
 import { fixed } from "./numeric.js";
 import { base64ToBytes } from "./encoding.js";
 import { TxNotFoundError } from "./errors.js";
@@ -91,6 +92,30 @@ export function parsePrivateXianAmount(
   if ((!allowZero && units < 1n) || units > 0x7fffffffffffffffn)
     throw Error("Amount outside the native payment range");
   return units.toString();
+}
+
+/** Display atomic native XIAN units exactly, including aggregate balances above one note's limit. */
+export function formatPrivateXianAmount(atoms: string): string {
+  if (typeof atoms !== "string" || !/^(0|[1-9][0-9]*)$/.test(atoms))
+    throw Error("Invalid atomic XIAN amount");
+  const digits = atoms.padStart(9, "0");
+  const fraction = digits.slice(-8).replace(/0+$/, "");
+  return digits.slice(0, -8) + (fraction ? "." + fraction : "");
+}
+
+export const PRIVATE_XIAN_INVOICE_FILE_MAX_BYTES = 32_768;
+
+/** Read the public ASCII envelope. The local prover checks its network and recipient keys at payment review. */
+export function readPrivateXianInvoice(text: string): string {
+  if (typeof text !== "string" || text.length > PRIVATE_XIAN_INVOICE_FILE_MAX_BYTES)
+    throw Error("Choose a one-time XIAN invoice file of at most 32 KiB");
+  const invoice = text.replace(/\r?\n$/, "");
+  try {
+    invoiceFrame(invoice);
+  } catch {
+    throw Error("Expected one complete xmi1: private XIAN invoice");
+  }
+  return invoice;
 }
 
 function packedBackup(value: unknown): string {
