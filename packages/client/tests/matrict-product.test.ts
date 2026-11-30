@@ -3,6 +3,7 @@ import {
   PrivatePaymentSession,
   formatPrivateXianAmount,
   parsePrivateXianAmount,
+  privateXianInvoiceFingerprint,
   readPrivateXianInvoice,
 } from "../src/matrict-product.js";
 
@@ -154,6 +155,13 @@ describe("private wallet product session", () => {
       text.replace("A", "_"), JSON.stringify({ invoice: text }), text + "\n".repeat(32768)]) {
       expect(() => readPrivateXianInvoice(bad)).toThrow();
     }
+  });
+  it("compares the whole destination independently of the invoice file's line ending", () => {
+    const text = "xmi1:" + Buffer.alloc(9648).toString("base64");
+    const expected = "e5e483fe8df8666a0bf7a19f69275fc1e93b433432c7d9f796d6cfe8834d0692";
+    expect(privateXianInvoiceFingerprint(text + "\r\n")).toBe(expected);
+    expect(privateXianInvoiceFingerprint(text.replace("A", "B"))).not.toBe(expected);
+    expect(() => privateXianInvoiceFingerprint(text.slice(5))).toThrow();
   });
 });
 

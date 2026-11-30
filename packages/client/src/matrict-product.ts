@@ -1,5 +1,6 @@
 import { inspect } from "./matrict/records.js";
-import { invoiceFrame } from "./matrict/bytes.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { hex, invoiceFrame, utf8 } from "./matrict/bytes.js";
 import { fixed } from "./numeric.js";
 import { base64ToBytes } from "./encoding.js";
 import { TxNotFoundError } from "./errors.js";
@@ -116,6 +117,11 @@ export function readPrivateXianInvoice(text: string): string {
     throw Error("Expected one complete xmi1: private XIAN invoice");
   }
   return invoice;
+}
+
+/** Public comparison code for a one-time destination. Share privately with its payer. */
+export function privateXianInvoiceFingerprint(text: string): string {
+  return hex(sha256(utf8(readPrivateXianInvoice(text))));
 }
 
 function packedBackup(value: unknown): string {
