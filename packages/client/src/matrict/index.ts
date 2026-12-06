@@ -1,3 +1,4 @@
+import { requireBackupPassword } from "../backup-key.js";
 import { fixedHex, hex, random, scopeBytes } from "./bytes.js";
 import { emptyCache, freshRecipient, invoice, lock, unlock } from "./crypto.js";
 import { scanHistory, type Scan } from "./history.js";
@@ -29,6 +30,7 @@ export async function executeMatRiCTWallet(
     if (request.op === "create") {
       if (request.backup !== undefined)
         throw Error("refusing to overwrite an existing wallet");
+      requireBackupPassword(password);
       master = random(32);
       const backup = await lock(
         { master: hex(master), cache: { ...emptyCache } },

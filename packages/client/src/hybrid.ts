@@ -4,7 +4,7 @@ import { verifyEd25519Bytes } from "./ed25519.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { gcm } from "@noble/ciphers/aes.js";
-import { deriveBackupKey } from "./backup-key.js";
+import { deriveBackupKey, requireBackupPassword } from "./backup-key.js";
 import { sha3_256 } from "@noble/hashes/sha3.js";
 import { assertUnicode, compareUnicodeCodePoints } from "./runtime-wire.js";
 import { randomBytes, concatBytes } from "@noble/hashes/utils.js";
@@ -290,8 +290,7 @@ export async function encryptAccountBackup(
   password: string,
 ): Promise<string> {
   const clear = utf8(canonicalAccountJson(parseAccountBackup(value)));
-  if (Array.from(password).length < 12)
-    throw new Error("use a backup password of at least 12 characters");
+  requireBackupPassword(password);
   const salt = randomBytes(16),
     iv = randomBytes(12);
   const key = await deriveBackupKey(password, salt);

@@ -2,7 +2,12 @@ import { pbkdf2Async } from "@noble/hashes/pbkdf2.js";
 import { assertUnicode } from "./runtime-wire.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 
-/** Both portable backup formats use the same fixed PBKDF2 parameters. */
+export function requireBackupPassword(password: string): void {
+  if (typeof password !== "string" || Array.from(password).length < 12)
+    throw new Error("use a backup password of at least 12 characters");
+}
+
+/** Portable backup formats use the same fixed PBKDF2 parameters. */
 export async function deriveBackupKey(password: string, salt: Uint8Array): Promise<Uint8Array> {
   assertUnicode(password);
   const input = new TextEncoder().encode(password);

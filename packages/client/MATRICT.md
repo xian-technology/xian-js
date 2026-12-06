@@ -88,7 +88,9 @@ immutable prefix, checks block identity and never queries a wallet-specific key.
 
 Backups encrypt a 256-bit master and last-scan checkpoint with AES-256-GCM
 and scope-bound associated data. The password KDF is PBKDF2-HMAC-SHA-256,
-600,000 iterations, with a random 16-byte salt. Use a high-entropy password.
+600,000 iterations, with a random 16-byte salt. Choose a high-entropy password
+of at least 12 Unicode characters for creation. Restore and sync accept the
+original password for existing backups.
 Persist successful updates atomically. The original encrypted backup taken
 before an invoice was issued can recover future receipts by scanning every
 published tag. Each tag has a random 16-byte prefix and a 16-byte truncated

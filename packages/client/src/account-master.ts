@@ -4,7 +4,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha512 } from "@noble/hashes/sha2.js";
-import { deriveBackupKey } from "./backup-key.js";
+import { deriveBackupKey, requireBackupPassword } from "./backup-key.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 import { gcm } from "@noble/ciphers/aes.js";
 import { bytesToHex as hex, utf8ToBytes as utf8, decodeRuntime } from "./encoding.js";
@@ -77,12 +77,8 @@ export function accountBackupFromMaster(value: AccountMasterBackup, role: Accoun
   return { ...material(master.chain_id, master.sender, master.record.epoch, master.master_seed, master.version)[role],
     policy_version: master.policy_version ?? master.version };
 }
-function requireMasterPassword(password: string): void {
-  if (typeof password !== "string" || Array.from(password).length < 12)
-    throw new Error("use a backup password of at least 12 characters");
-}
 export async function exportAccountMaster(value: AccountMasterBackup, password: string): Promise<string> {
-  requireMasterPassword(password);
+  requireBackupPassword(password);
   const text = canonicalAccountJson(parseAccountMaster(value));
   const salt = randomBytes(16), iv = randomBytes(12), clear = utf8(text);
   const key = await deriveBackupKey(password, salt);
@@ -101,7 +97,7 @@ export async function importAccountMaster(text: string, password: string): Promi
   return decryptMaster(read(text), password);
 }
 async function decryptMaster(v: Record<string, unknown>, password: string): Promise<AccountMasterBackup> {
-  requireMasterPassword(password);
+  requireBackupPassword(password);
   if (v.kind !== "xian-account-master-encrypted") throw new Error("expected an encrypted master backup");
   exact(v, ["version", "kind", "iterations", "salt", "iv", "ciphertext"]);
   if (v.version !== 1 || v.iterations !== 600000 ||
