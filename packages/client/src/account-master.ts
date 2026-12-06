@@ -77,11 +77,13 @@ export function accountBackupFromMaster(value: AccountMasterBackup, role: Accoun
   return { ...material(master.chain_id, master.sender, master.record.epoch, master.master_seed, master.version)[role],
     policy_version: master.policy_version ?? master.version };
 }
-/** Without a password the file IS the secret. Keep it offline. */
-export async function exportAccountMaster(value: AccountMasterBackup, password = ""): Promise<string> {
+function requireMasterPassword(password: string): void {
+  if (typeof password !== "string" || Array.from(password).length < 12)
+    throw new Error("use a backup password of at least 12 characters");
+}
+export async function exportAccountMaster(value: AccountMasterBackup, password: string): Promise<string> {
+  requireMasterPassword(password);
   const text = canonicalAccountJson(parseAccountMaster(value));
-  if (!password) return text;
-  if (Array.from(password).length < 12) throw new Error("use a backup password of at least 12 characters");
   const salt = randomBytes(16), iv = randomBytes(12), clear = utf8(text);
   const key = await deriveBackupKey(password, salt);
   try {
@@ -95,11 +97,14 @@ function read(text: string): Record<string, unknown> {
   if (!v || Object.getPrototypeOf(v) !== Object.prototype) throw new Error("invalid backup");
   return v as Record<string, unknown>;
 }
-export async function importAccountMaster(text: string, password = ""): Promise<AccountMasterBackup> {
-  const v = read(text);
-  if (v.kind === "xian-account-master") return parseAccountMaster(v);
+export async function importAccountMaster(text: string, password: string): Promise<AccountMasterBackup> {
+  return decryptMaster(read(text), password);
+}
+async function decryptMaster(v: Record<string, unknown>, password: string): Promise<AccountMasterBackup> {
+  requireMasterPassword(password);
+  if (v.kind !== "xian-account-master-encrypted") throw new Error("expected an encrypted master backup");
   exact(v, ["version", "kind", "iterations", "salt", "iv", "ciphertext"]);
-  if (v.version !== 1 || v.kind !== "xian-account-master-encrypted" || v.iterations !== 600000 ||
+  if (v.version !== 1 || v.iterations !== 600000 ||
       typeof v.ciphertext !== "string" || v.ciphertext.length < 32 || v.ciphertext.length > MAX)
     throw new Error("invalid encrypted master backup");
   const salt = bytes(v.salt, 16), iv = bytes(v.iv, 12), ciphertext = bytes(v.ciphertext, v.ciphertext.length / 2);
@@ -110,12 +115,12 @@ export async function importAccountMaster(text: string, password = ""): Promise<
     finally { clear.fill(0); }
   } finally { key.fill(0); }
 }
-/** Compatibility imports never upgrade an unrelated/obsolete authority. */
+/** Read only authenticated, encrypted credential files. */
 export async function readAccountCredential(text: string, password: string, role: AccountKeyRole): Promise<AccountBackup> {
-  const kind = read(text).kind;
-  const backup = kind === "xian-account-master" || kind === "xian-account-master-encrypted"
-    ? accountBackupFromMaster(await importAccountMaster(text, password), role)
-    : await decryptAccountBackup(text, password);
+  const file = read(text);
+  const backup = file.kind === "xian-account-backup-encrypted"
+    ? await decryptAccountBackup(text, password)
+    : accountBackupFromMaster(await decryptMaster(file, password), role);
   if (backup.role !== role) throw new Error("wrong backup role");
   return backup;
 }
@@ -132,8 +137,8 @@ export class MasterAccountTransitionDraft extends AccountTransitionDraft {
       recovery: accountBackupFromMaster(master, "recovery") });
     this.master = master;
   }
-  exportMasterBackup(password = ""): Promise<string> { return exportAccountMaster(this.master, password); }
-  async verifyMasterBackup(text: string, password = ""): Promise<void> {
+  exportMasterBackup(password: string): Promise<string> { return exportAccountMaster(this.master, password); }
+  async verifyMasterBackup(text: string, password: string): Promise<void> {
     this.verifiedMaster = null;
     const master = await importAccountMaster(text, password);
     if (canonicalAccountJson(master) !== canonicalAccountJson(this.master) ||

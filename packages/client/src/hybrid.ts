@@ -500,16 +500,15 @@ export class AccountTransitionDraft {
       );
     } else {
       const old = parseAccountBackup(authority);
-      const role = payload.function === "recover" ? "recovery" : "active";
       if (
-        old.role !== role ||
+        old.role !== "recovery" ||
         old.sender !== payload.sender ||
         old.chain_id !== payload.chain_id ||
         uint(old.record.epoch) + 1n !== uint(this.active.record.epoch)
       )
         throw new Error("invalid transition authority");
       signature = signAccountAuthorization(
-        old.record[role],
+        old.record.recovery,
         old.secret,
         old.record.epoch,
         payload,

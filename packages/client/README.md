@@ -79,7 +79,7 @@ Use `compileContractArtifacts({ moduleName, source })` from `@xian-tech/client` 
 a 64-character lowercase hex address at `draft.active.sender`. Both Ed25519 and
 ML-DSA-65 sign each spend. The active and recovery keys are independent. Keep
 the master backup offline. The child wallet for routine use needs only active
-keys. An unencrypted master export contains both authorities in plaintext.
+keys. Master backups require encryption and a password of at least 12 characters.
 
 Applications can use `AccountVault` with an encrypted, atomic store and their
 `XianClient`. Use one shared store per wallet. Call `vault.beginCreate()`, save
@@ -92,7 +92,8 @@ transactions through the existing client, nonce, and broadcast interfaces.
 
 Existing addresses can enroll while a version-1 registry allows migration.
 Version 2 accepts native creation, rotation and recovery and requires both
-signatures for spending. Every transition preserves the existing address and
+signatures for spending. Both rotation and recovery require approval from the
+current recovery credential. Every transition preserves the existing address and
 nonce. Once a protected wallet has local active, retained, or pending keys, a
 missing remote record cannot switch it back to legacy signing. Transport errors
 and malformed registry responses propagate to the caller.

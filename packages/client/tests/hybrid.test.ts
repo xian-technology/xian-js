@@ -253,6 +253,7 @@ describe("production account authorization", { timeout: 60000 }, () => {
       const code = `import sys,json\nfrom xian_accounts.hybrid import AccountRecord,verify,enrollment_transcript\nfrom nacl.signing import VerifyKey\nt=json.load(sys.stdin);p=t['payload'];a=t['metadata']['auth'];r=AccountRecord.from_dict(p['kwargs']['record']);m=json.dumps(p,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()\nVerifyKey(bytes.fromhex(p['sender'])).verify(enrollment_transcript(m),bytes.fromhex(a['signature']))\nassert verify(r.active,r.epoch,m,bytes.fromhex(a['active_proof']),role='new_active')\nassert verify(r.recovery,r.epoch,m,bytes.fromhex(a['recovery_proof']),role='new_recovery')\nprint('ok')`;
       const next = await verified(1);
       const recoveryTx = next.sign(payload(next, "recover"), d.recovery);
+      const rotationTx = next.sign(payload(next, "rotate"), d.recovery);
       const spend = new HybridAccountSigner(next.active).signTransaction({
         payload: {
           ...payload(next),
@@ -263,7 +264,7 @@ describe("production account authorization", { timeout: 60000 }, () => {
       });
       const { MasterAccountTransitionDraft } = await import("../src/account-master.js");
       const fresh = MasterAccountTransitionDraft.create("local-test");
-      await fresh.verifyMasterBackup(await fresh.exportMasterBackup());
+      await fresh.verifyMasterBackup(await fresh.exportMasterBackup(password), password);
       const create = fresh.sign({...payload(fresh, "create"), sender: fresh.active.sender});
       const strict = new HybridAccountSigner(fresh.active).signTransaction({
         payload: {...spend.payload, sender: fresh.active.sender, nonce: 1, kwargs: {amount:2n**80n}}
@@ -298,6 +299,7 @@ print('ok')`;
           input: JSON.stringify([
             { policy:1, txs:[tx,recoveryTx,spend].map(t=>prepareTransaction(t).rpcBase64),
               reject:[prepareTransaction(compact as typeof spend).rpcBase64] },
+            { policy:1, txs:[tx,rotationTx,spend].map(t=>prepareTransaction(t).rpcBase64), reject:[] },
             { policy:2, txs:[create,strict].map(t=>prepareTransaction(t).rpcBase64),
               reject:[prepareTransaction(expanded as typeof strict).rpcBase64, damaged.toString("base64")] },
           ]), encoding: "utf8"
