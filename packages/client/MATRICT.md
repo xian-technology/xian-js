@@ -121,5 +121,4 @@ age, pool size, external payment history, timing, recipients who disclose
 their keys and a participant who funds many decoys can narrow the candidate
 set. A 50-row proof makes no guarantee of 50 plausible independent owners.
 The sampler and combined protocol still require independent cryptographic
-and anonymity review before a public-network decision. Keep the existing
-historical shielded read APIs for old receipts.
+and anonymity review before a public-network decision.
