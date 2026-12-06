@@ -111,11 +111,11 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
+      - name: Audit npm dependencies
+        run: npm audit --include=dev --audit-level=info
+
       - name: Test the installed WASM compiler
         run: npm run test:compiler
-
-      - name: Audit production dependencies
-        run: npm audit --audit-level=critical --omit=dev
 
       - name: Validate workspace
         run: npm run validate

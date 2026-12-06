@@ -432,7 +432,8 @@ npm run build
 npm run test
 ```
 
-`npm run validate` runs the same gates that CI uses.
+`npm run validate` runs the workspace checks used in CI. CI and releases also
+require `npm audit --include=dev --audit-level=info` to pass.
 
 ## Related Docs
 

@@ -74,7 +74,7 @@ Release checklist:
    commit used for this SDK release. Its compiler version must match both that
    source checkout and the local file entry in `package-lock.json`.
 4. Run `node scripts/release-context.mjs validate-manifest`.
-5. Run `npm ci`, `npm audit --audit-level=critical --omit=dev`, and
+5. Run `npm ci`, `npm audit --include=dev --audit-level=info`, and
    `npm run validate`.
 6. Commit the release version and manifest changes from a clean tree.
 7. Create and push a tag in the form `vX.Y.Z`.
@@ -136,8 +136,8 @@ On an accepted release tag, GitHub Actions will:
 1. verify the tag grammar and resolve the tag and trigger to one clean source SHA
 2. validate every repo, package, lockfile, and sibling-manifest version
 3. check out `xian-contracting` at the manifest's exact commit SHA
-4. install locked dependencies, audit production dependencies, and run the
-   complete workspace validation
+4. install locked dependencies, fail on any npm advisory including dev
+   dependencies, and run the complete workspace validation
 5. build and inspect npm tarballs for every publishable package
 6. upload those validated immutable artifacts
 7. publish only the downloaded artifacts to npm with trusted publishing
