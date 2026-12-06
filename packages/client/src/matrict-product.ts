@@ -1,7 +1,8 @@
 import { inspect } from "./matrict/records.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { hex, invoiceFrame, utf8 } from "./matrict/bytes.js";
-import { fixed } from "./numeric.js";
+import { fixed, fixedValueText } from "./numeric.js";
+import { MAX_TX_CHI, chiToSupply, isNativePoolRecordCall } from "./chi.js";
 import { base64ToBytes } from "./encoding.js";
 import { TxNotFoundError } from "./errors.js";
 import {
@@ -10,6 +11,7 @@ import {
   type PreparedTransaction,
 } from "./transaction.js";
 import type {
+  SimulateRequest,
   TransactionReceipt,
   TransactionSubmission,
   XianSignedTransaction,
@@ -33,10 +35,11 @@ export interface PrivatePaymentIntent {
   /** Decimal integer in the native pool's atomic units. */
   amount: string;
   recipient: string;
-  /** Maximum Xian execution budget explicitly approved by the fee payer. */
-  chi: number;
+  /** Explicit execution budget, or opt-in validating-node estimation for a pool allowance. */
+  chi: number | "estimate";
 }
-export interface PrivatePaymentReview extends PrivatePaymentIntent {
+export interface PrivatePaymentReview extends Omit<PrivatePaymentIntent, "chi"> {
+  chi: number;
   id: string;
   sender: string;
   scope: PrivatePaymentScope;
@@ -74,7 +77,67 @@ export interface PrivatePaymentHost {
   execute(
     request: PrivatePaymentEngineRequest,
   ): Promise<PrivatePaymentEngineResult>;
+  estimateChi?(sender: string, call: PrivatePaymentCall): Promise<number>;
   send(call: PrivatePaymentCall, chi: number): Promise<PrivatePaymentReceipt>;
+}
+
+function poolAllowance(atoms: string): PrivatePaymentCall {
+  const digits = atoms.padStart(9, "0");
+  return {
+    contract: "currency",
+    function: "approve",
+    kwargs: {
+      to: "con_native_shielded_pool",
+      amount: fixed(digits.slice(0, -8) + "." + digits.slice(-8)),
+    },
+  };
+}
+
+function checkedEstimatedChi(chi: number): number {
+  if (!Number.isSafeInteger(chi) || chi < 1 || chi > MAX_TX_CHI)
+    throw Error(`Estimated chi must be an integer from 1 to ${MAX_TX_CHI}`);
+  return chi;
+}
+
+/** Simulate only an unsigned allowance at the explicitly selected validating node. */
+export async function estimatePrivatePaymentChi(
+  client: {
+    estimateChi(request: SimulateRequest): Promise<{
+      estimated: number;
+      simulation?: Record<string, unknown>;
+    }>;
+  },
+  sender: string,
+  call: PrivatePaymentCall,
+): Promise<number> {
+  const { kwargs } = call;
+  const amount = fixedValueText(kwargs?.amount);
+  if (
+    !/^[0-9a-f]{64}$/.test(sender) ||
+    call.contract !== "currency" ||
+    call.function !== "approve" ||
+    kwargs?.to !== "con_native_shielded_pool" ||
+    Object.keys(kwargs).length !== 2 ||
+    !amount ||
+    Object.keys(kwargs.amount as object).length !== 1
+  ) {
+    throw Error("Only a canonical public native pool allowance can be estimated");
+  }
+  parsePrivateXianAmount(amount, 8, true);
+  const canonical = fixed(amount);
+  if (canonical.__fixed__ !== amount) throw Error("Noncanonical native pool allowance");
+  // Construct the complete RPC input from validated primitives, never from a wallet draft.
+  const { estimated, simulation } = await client.estimateChi({
+    sender, contract: "currency", function: "approve",
+    kwargs: { to: "con_native_shielded_pool", amount: canonical },
+  });
+  if (
+    simulation?.status !== 0 ||
+    (simulation.chi_used !== estimated && simulation.chi_used !== String(estimated))
+  ) {
+    throw Error("Validating node returned an unsuccessful or malformed allowance simulation");
+  }
+  return chiToSupply(checkedEstimatedChi(estimated));
 }
 
 export function parsePrivateXianAmount(
@@ -138,6 +201,7 @@ export class PrivatePaymentSession {
     backup: string;
   } | null = null;
   private tail: Promise<void> = Promise.resolve();
+  private cancellation = 0;
   constructor(private readonly host: PrivatePaymentHost) {}
 
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -231,8 +295,11 @@ export class PrivatePaymentSession {
   }
   prepare(
     password: string,
-    intent: PrivatePaymentIntent,
+    draft: PrivatePaymentIntent,
   ): Promise<PrivatePaymentReview> {
+    const { op, amount, recipient, chi } = draft;
+    const intent = { op, amount, recipient, chi };
+    const revision = this.cancellation;
     return this.exclusive(async () => {
       this.review = null;
       if (
@@ -241,8 +308,13 @@ export class PrivatePaymentSession {
         BigInt(intent.amount) > 0x7fffffffffffffffn
       )
         throw Error("Invalid positive atomic XIAN amount");
-      if (!Number.isSafeInteger(intent.chi) || intent.chi < 1)
+      if (intent.chi === "estimate") {
+        if (intent.op !== "allowance")
+          throw Error("Only a public allowance can be estimated before approval");
+        if (!this.host.estimateChi) throw Error("Fee estimation is unavailable");
+      } else if (!Number.isSafeInteger(intent.chi) || intent.chi < 1) {
         throw Error("Enter an exact positive maximum chi");
+      }
       if (
         (!intent.recipient &&
           intent.op !== "deposit" &&
@@ -256,15 +328,7 @@ export class PrivatePaymentSession {
       let call: PrivatePaymentCall,
         saved = backup;
       if (intent.op === "allowance") {
-        const digits = intent.amount.padStart(9, "0");
-        call = {
-          contract: "currency",
-          function: "approve",
-          kwargs: {
-            to: this.host.scope.pool,
-            amount: fixed(digits.slice(0, -8) + "." + digits.slice(-8)),
-          },
-        };
+        call = poolAllowance(intent.amount);
       } else {
         const result = await this.run(intent.op, password, backup, {
           amount: intent.amount,
@@ -295,8 +359,24 @@ export class PrivatePaymentSession {
         if (result.backup !== undefined)
           saved = await this.save(backup, result.backup);
       }
+      let budget = intent.chi;
+      if (budget === "estimate") {
+        const checkFresh = async () => {
+          if ((await this.stored()) !== saved)
+            throw Error("Private wallet changed during estimation");
+          await this.host.current();
+          if (revision !== this.cancellation) throw Error("Fee estimate cancelled");
+        };
+        await checkFresh();
+        // The RPC adapter receives an independent public object; the approved call stays local.
+        budget = checkedEstimatedChi(
+          await this.host.estimateChi!(this.host.sender, poolAllowance(intent.amount)),
+        );
+        await checkFresh();
+      }
       const view = {
         ...intent,
+        chi: budget,
         recipient:
           intent.op === "allowance" ? this.host.scope.pool : intent.recipient,
         id: globalThis.crypto.randomUUID(),
@@ -321,6 +401,7 @@ export class PrivatePaymentSession {
     });
   }
   cancel(): void {
+    this.cancellation++;
     this.review = null;
   }
 }
@@ -470,6 +551,13 @@ export interface PrivateWalletPlatform {
   ): Promise<void>;
   history(pin: PrivateNodePin): ReturnType<PrivatePaymentHost["history"]>;
   execute: PrivatePaymentHost["execute"];
+  /** Choose the pinned node locally, then guard immediately before disclosing the public allowance. */
+  estimateChi?(
+    sender: string,
+    call: PrivatePaymentCall,
+    pin: PrivateNodePin,
+    current: () => Promise<void>,
+  ): Promise<number>;
   send(
     call: PrivatePaymentCall,
     chi: number,
@@ -491,9 +579,15 @@ export class PrivateWalletProduct {
     session: PrivatePaymentSession;
   };
   private tail: Promise<void> = Promise.resolve();
+  private cancellation = 0;
   constructor(private readonly platform: PrivateWalletPlatform) {}
   run(command: PrivateWalletCommand): Promise<PrivateWalletResult> {
-    const run = this.tail.then(() => this.dispatch(command));
+    if (command.action === "cancel") {
+      this.cancellation++;
+      this.active?.session.cancel();
+    }
+    const revision = this.cancellation;
+    const run = this.tail.then(() => this.dispatch(command, revision));
     this.tail = run.then(
       () => {},
       () => {},
@@ -502,6 +596,7 @@ export class PrivateWalletProduct {
   }
   private async dispatch(
     cmd: PrivateWalletCommand,
+    revision: number,
   ): Promise<PrivateWalletResult> {
     const host = this.platform,
       user = await host.identity(),
@@ -588,12 +683,13 @@ export class PrivateWalletProduct {
         "Reconfigure the private profile for the selected wallet network",
       );
     const pinKey = JSON.stringify(record.pin);
-    const guard = async () => {
-      if (
-        identity !== JSON.stringify(await host.identity()) ||
-        pinKey !== JSON.stringify((await host.read(user.network))?.pin)
-      )
+    const guard = async (requireNoPending = false) => {
+      const currentIdentity = await host.identity();
+      const profile = await host.read(user.network);
+      if (identity !== JSON.stringify(currentIdentity) || pinKey !== JSON.stringify(profile?.pin))
         throw Error("Wallet locked, private profile or fee payer changed");
+      if (requireNoPending && profile?.pending)
+        throw Error("Resolve the previously approved private transaction first");
     };
     const clearFinal = async (receipt: PrivatePaymentReceipt) => {
       await guard();
@@ -626,6 +722,8 @@ export class PrivateWalletProduct {
       this.active.pin !== pinKey
     ) {
       const current = guard;
+      const estimateChi = host.estimateChi?.bind(host);
+      const estimateGuard = () => guard(true);
       const session = new PrivatePaymentSession({
         sender: user.sender,
         scope: {
@@ -647,6 +745,12 @@ export class PrivateWalletProduct {
         },
         history: () => host.history(record.pin),
         execute: (req) => host.execute(req),
+        estimateChi: estimateChi && (async (sender, call) => {
+          await estimateGuard();
+          const budget = await estimateChi(sender, call, record.pin, estimateGuard);
+          await estimateGuard();
+          return budget;
+        }),
         send: async (call, chi) => {
           await current();
           const beforeBroadcast = async (prepared: PreparedTransaction) => {
@@ -682,6 +786,7 @@ export class PrivateWalletProduct {
       case "balance":
         return await session.balance(cmd.password);
       case "prepare":
+        if (revision !== this.cancellation) throw Error("Payment review cancelled");
         return { review: await session.prepare(cmd.password, cmd.intent) };
       case "approve":
         return { receipt: await session.approve(cmd.id) };
@@ -766,9 +871,7 @@ export async function recoverPrivatePayment(
       8,
       true,
     );
-  const poolCall =
-    tx.payload.contract === "con_native_shielded_pool" &&
-    ["deposit", "pay", "withdraw"].includes(tx.payload.function);
+  const poolCall = isNativePoolRecordCall(tx.payload);
   if (
     prepared.txHash !== pending.hash ||
     prepared.rpcBase64 !== pending.wire ||

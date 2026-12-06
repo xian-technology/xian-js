@@ -27,11 +27,12 @@ export function chiToSupply(estimated: number): number {
   return Math.min(estimated + CHI_ESTIMATE_MARGIN, MAX_TX_CHI);
 }
 
+export function isNativePoolRecordCall(request: Pick<SimulateRequest, "contract" | "function">): boolean {
+  return request.contract === "con_native_shielded_pool" && ["deposit", "pay", "withdraw"].includes(request.function);
+}
+
 export function requireSafeSimulation(request: Pick<SimulateRequest, "contract" | "function">): void {
-  if (
-    request.contract === "con_native_shielded_pool" &&
-    ["deposit", "pay", "withdraw"].includes(request.function)
-  ) {
+  if (isNativePoolRecordCall(request)) {
     throw new TransactionError("Keep native pool records local and supply an explicit chi budget.");
   }
 }

@@ -11,6 +11,20 @@ keeps the record out of RPC simulation.
 The pool must be enabled by the chain and provisioned with a unique 32-byte
 pool ID. Each portfolio and backup is specific to one chain and pool.
 
+## Reviewing the execution fee
+
+Supply a numeric chi budget for a deposit, payment or withdrawal. Each private
+payment or withdrawal record already authorizes the movement. A third party
+holding a deposit record could fund and enroll its outputs. Keep these records
+on the device until the user approves.
+
+For a public allowance or revocation, the wallet can explicitly request
+`chi: "estimate"`. The validating node sees the fee payer, pool and public
+allowance amount. `estimatePrivatePaymentChi` validates the response and
+adds two chi of headroom up to the 200,000 chi ceiling. Show the resulting
+numeric budget for approval. A failed estimate requires a new review. A
+numeric budget skips fee simulation.
+
 ## Local calls
 
 Import `createMatRiCTProver`, `executeMatRiCTWallet` and `loadMatRiCTHistory`
