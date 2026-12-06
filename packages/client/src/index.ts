@@ -25,8 +25,6 @@ export {
   sortKeysDeep
 } from "./encoding.js";
 export {
-  archivedShieldedSyncHint,
-  sameArchivedShieldedOwner,
   shieldedSyncHintFromViewingPrivateKey,
   shieldedSyncHintFromViewingPublicKey
 } from "./shielded.js";
