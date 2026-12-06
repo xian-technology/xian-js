@@ -151,13 +151,16 @@ class PoolReader {
       throw Error("unexpected verified chain or block height");
     return { id: hash(object(b.block_id).hash), appHash: h.app_hash };
   }
-  async read(path: string) {
+  async query(path: string) {
     const q = object((await this.call("abci_query", { path })).response);
     if (q.code !== 0 || typeof q.value !== "string")
       throw Error("native pool query unavailable or rejected");
-    const value = object(JSON.parse(base64ToUtf8(q.value))),
+    return { value: object(JSON.parse(base64ToUtf8(q.value))), height: q.height, key: q.key, info: q.info };
+  }
+  async read(path: string) {
+    const { value, height } = await this.query(path),
       status = snapshot(value, this.options.scope);
-    if (q.height !== undefined && String(q.height) !== String(status.height))
+    if (height !== undefined && String(height) !== String(status.height))
       throw Error("invalid committed pool height");
     return { value, status };
   }
@@ -206,10 +209,7 @@ async function checkAppHash(
   if (hash((await reader.block(trust.height + 1)).appHash) !== trust.app_hash)
     throw Error("successor block does not commit the pinned application hash");
 }
-/** Entries are immutable; the operator's validating RPC is trusted for page contents. */
-export async function loadMatRiCTHistory(
-  options: MatRiCTHistoryOptions,
-): Promise<MatRiCTHistory> {
+async function trustedPool(options: MatRiCTHistoryOptions) {
   scopeBytes(options.scope);
   const trust = options.trust;
   if (
@@ -223,6 +223,35 @@ export async function loadMatRiCTHistory(
     throw Error("trusted genesis block mismatch");
   const { status } = await reader.read("/matrict/status");
   await checkAppHash(reader, trust, status);
+  return { reader, status };
+}
+
+function policyLimit(value: unknown, maximum: number): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || value > maximum)
+    throw Error("Invalid committed fee policy limit for the native XIAN pool");
+  return value;
+}
+
+/** Read the current consensus fee policy without disclosing any wallet or payment data. */
+export async function loadPrivatePaymentFeeCap(options: MatRiCTHistoryOptions): Promise<number> {
+  const { reader, status } = await trustedPool(options);
+  const { value, height, key, info } = await reader.query("/get/__fee_policy");
+  if (info !== "dict" || key !== btoa("__fee_policy"))
+    throw Error("Unexpected fee policy RPC response");
+  // Comet encodes the int64 height as a decimal string. Local adapters may decode it.
+  const committedHeight = typeof height === "string" && /^[1-9][0-9]*$/.test(height) ? Number(height) : height;
+  if (natural(committedHeight) < status.height)
+    throw Error("Fee policy is older than the committed pool state");
+  if (Object.keys(value).length !== 3 || value.tx_fee_mode !== "paid_metered")
+    throw Error("Expected the committed paid fee policy for the native XIAN pool");
+  // Match ABCI's block limit and the current VM transaction limit.
+  const blockLimit = policyLimit(value.max_block_chi, 10_000_000);
+  return policyLimit(value.max_tx_chi, Math.min(blockLimit, 1_000_000));
+}
+
+/** Entries are immutable; the operator's validating RPC is trusted for page contents. */
+export async function loadMatRiCTHistory(options: MatRiCTHistoryOptions): Promise<MatRiCTHistory> {
+  const { reader, status } = await trustedPool(options);
   const committed = await reader.block(status.height);
   const notes = await reader.pages("notes", 16, status, decodeNote);
   const spent = await reader.pages("serials", 128, status, decodeSerial);

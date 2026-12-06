@@ -20,10 +20,15 @@ on the device until the user approves.
 
 For a public allowance or revocation, the wallet can explicitly request
 `chi: "estimate"`. The validating node sees the fee payer, pool and public
-allowance amount. `estimatePrivatePaymentChi` validates the response and
-adds two chi of headroom up to the 200,000 chi ceiling. Show the resulting
+allowance amount. Read the selected validating node's committed policy with
+`loadPrivatePaymentFeeCap(privateHistoryOptions(pin))`. Pass its result to
+`estimatePrivatePaymentChi(client, sender, allowance, maxTxChi)`. The helper
+rejects an estimate above that limit and adds up to two chi of headroom. Show the resulting
 numeric budget for approval. A failed estimate requires a new review. A
-numeric budget skips fee simulation.
+numeric budget skips fee simulation. Read the cap before creating a spend
+record and again before signing the outer transaction. A missing policy or
+a lower limit that invalidates the review requires a fresh review. The node
+enforces the policy in effect when it accepts and executes the signed bytes.
 
 ## Local calls
 

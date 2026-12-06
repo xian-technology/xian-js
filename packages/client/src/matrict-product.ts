@@ -2,7 +2,7 @@ import { inspect } from "./matrict/records.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { hex, invoiceFrame, utf8 } from "./matrict/bytes.js";
 import { fixed, fixedValueText } from "./numeric.js";
-import { MAX_TX_CHI, chiToSupply, isNativePoolRecordCall } from "./chi.js";
+import { chiToSupply, isNativePoolRecordCall } from "./chi.js";
 import { base64ToBytes } from "./encoding.js";
 import { TxNotFoundError } from "./errors.js";
 import {
@@ -77,7 +77,8 @@ export interface PrivatePaymentHost {
   execute(
     request: PrivatePaymentEngineRequest,
   ): Promise<PrivatePaymentEngineResult>;
-  estimateChi?(sender: string, call: PrivatePaymentCall): Promise<number>;
+  feeCap(): Promise<number>;
+  estimateChi?(sender: string, call: PrivatePaymentCall, maxTxChi: number): Promise<number>;
   send(call: PrivatePaymentCall, chi: number): Promise<PrivatePaymentReceipt>;
 }
 
@@ -93,23 +94,34 @@ function poolAllowance(atoms: string): PrivatePaymentCall {
   };
 }
 
-function checkedEstimatedChi(chi: number): number {
-  if (!Number.isSafeInteger(chi) || chi < 1 || chi > MAX_TX_CHI)
-    throw Error(`Estimated chi must be an integer from 1 to ${MAX_TX_CHI}`);
-  return chi;
+/** Calls whose fee payer authorizes a native pool movement or changes its allowance. */
+export function isPrivatePaymentCall(call: { contract: string; function: string; kwargs?: Record<string, unknown> }): boolean {
+  return isNativePoolRecordCall(call) || (
+    call.contract === "currency" && call.function === "approve" && call.kwargs?.to === "con_native_shielded_pool"
+  );
+}
+
+export function requirePrivatePaymentChi(chi: number, maxTxChi: number): void {
+  if (!Number.isSafeInteger(maxTxChi) || maxTxChi < 1)
+    throw Error("The validating node returned an invalid private transaction chi limit");
+  if (!Number.isSafeInteger(chi) || chi < 1 || chi > maxTxChi)
+    throw Error(`The fee budget must be an integer from 1 to ${maxTxChi} chi on this chain`);
+}
+
+interface PrivateAllowanceEstimator {
+  estimateChi(request: SimulateRequest): Promise<{
+    estimated: number;
+    simulation?: Record<string, unknown>;
+  }>;
 }
 
 /** Simulate only an unsigned allowance at the explicitly selected validating node. */
-export async function estimatePrivatePaymentChi(
-  client: {
-    estimateChi(request: SimulateRequest): Promise<{
-      estimated: number;
-      simulation?: Record<string, unknown>;
-    }>;
-  },
+export async function quotePrivatePaymentChi(
+  client: PrivateAllowanceEstimator,
   sender: string,
   call: PrivatePaymentCall,
-): Promise<number> {
+  maxTxChi: number,
+): Promise<{ estimated: number; supply: number }> {
   const { kwargs } = call;
   const amount = fixedValueText(kwargs?.amount);
   if (
@@ -137,7 +149,17 @@ export async function estimatePrivatePaymentChi(
   ) {
     throw Error("Validating node returned an unsuccessful or malformed allowance simulation");
   }
-  return chiToSupply(checkedEstimatedChi(estimated));
+  requirePrivatePaymentChi(estimated, maxTxChi);
+  return { estimated, supply: chiToSupply(estimated, maxTxChi) };
+}
+
+export async function estimatePrivatePaymentChi(
+  client: PrivateAllowanceEstimator,
+  sender: string,
+  call: PrivatePaymentCall,
+  maxTxChi: number,
+): Promise<number> {
+  return (await quotePrivatePaymentChi(client, sender, call, maxTxChi)).supply;
 }
 
 export function parsePrivateXianAmount(
@@ -324,6 +346,8 @@ export class PrivatePaymentSession {
       )
         throw Error("Invalid payment destination");
       const backup = await this.stored();
+      const maxTxChi = await this.host.feeCap();
+      requirePrivatePaymentChi(intent.chi === "estimate" ? 1 : intent.chi, maxTxChi);
       const { height, history } = await this.host.history();
       let call: PrivatePaymentCall,
         saved = backup;
@@ -369,11 +393,11 @@ export class PrivatePaymentSession {
         };
         await checkFresh();
         // The RPC adapter receives an independent public object; the approved call stays local.
-        budget = checkedEstimatedChi(
-          await this.host.estimateChi!(this.host.sender, poolAllowance(intent.amount)),
-        );
+        budget = await this.host.estimateChi!(this.host.sender, poolAllowance(intent.amount), maxTxChi);
+        requirePrivatePaymentChi(budget, maxTxChi);
         await checkFresh();
       }
+      if (revision !== this.cancellation) throw Error("Payment review cancelled");
       const view = {
         ...intent,
         chi: budget,
@@ -394,9 +418,12 @@ export class PrivatePaymentSession {
       this.review = null;
       if (!pending || pending.view.id !== id)
         throw Error("Review this private payment again");
+      const revision = this.cancellation;
+      requirePrivatePaymentChi(pending.view.chi, await this.host.feeCap());
       if ((await this.stored()) !== pending.backup)
         throw Error("Private wallet changed after review");
       await this.host.current();
+      if (revision !== this.cancellation) throw Error("Payment review cancelled");
       return this.host.send(pending.call, pending.view.chi);
     });
   }
@@ -549,6 +576,7 @@ export interface PrivateWalletPlatform {
     previous: StoredPrivateProfile | null,
     next: StoredPrivateProfile,
   ): Promise<void>;
+  feeCap(pin: PrivateNodePin): Promise<number>;
   history(pin: PrivateNodePin): ReturnType<PrivatePaymentHost["history"]>;
   execute: PrivatePaymentHost["execute"];
   /** Choose the pinned node locally, then guard immediately before disclosing the public allowance. */
@@ -557,6 +585,7 @@ export interface PrivateWalletPlatform {
     call: PrivatePaymentCall,
     pin: PrivateNodePin,
     current: () => Promise<void>,
+    maxTxChi: number,
   ): Promise<number>;
   send(
     call: PrivatePaymentCall,
@@ -743,11 +772,17 @@ export class PrivateWalletProduct {
             throw Error("Private wallet changed");
           await host.save(user.network, latest, { ...latest, backup });
         },
+        feeCap: async () => {
+          await guard(true);
+          const limit = await host.feeCap(record.pin);
+          await guard(true);
+          return limit;
+        },
         history: () => host.history(record.pin),
         execute: (req) => host.execute(req),
-        estimateChi: estimateChi && (async (sender, call) => {
+        estimateChi: estimateChi && (async (sender, call, maxTxChi) => {
           await estimateGuard();
-          const budget = await estimateChi(sender, call, record.pin, estimateGuard);
+          const budget = await estimateChi(sender, call, record.pin, estimateGuard, maxTxChi);
           await estimateGuard();
           return budget;
         }),

@@ -58,6 +58,7 @@ function setup(overrides: Partial<PrivatePaymentHost> = {}) {
       backup = next;
       order.push("save");
     },
+    feeCap: async () => 200_000,
     history: async () => ({
       height: "18",
       history: { height: 18, block_hash: "c".repeat(64), notes: [], spent: [] },
@@ -91,6 +92,28 @@ function setup(overrides: Partial<PrivatePaymentHost> = {}) {
     backup: () => backup,
   };
 }
+it("rejects an excessive budget before making a spend record and checks the cap again before signing", async () => {
+  const feeCap = vi.fn(async () => 101);
+  const send = vi.fn();
+  const { session, order } = setup({ feeCap, send });
+  await session.create("test");
+  const intent = { op: "transfer", amount: "1", recipient: "recipient", chi: 102 } as const;
+  await expect(session.prepare("test", intent)).rejects.toThrow(/101 chi/);
+  expect(order).not.toContain("transfer");
+  feeCap.mockRejectedValueOnce(Error("Fee policy unavailable"));
+  await expect(session.prepare("test", { ...intent, chi: 101 })).rejects.toThrow("Fee policy unavailable");
+  expect(order).not.toContain("transfer");
+  const reviewed = await session.prepare("test", { ...intent, chi: 101 });
+  feeCap.mockResolvedValue(100);
+  await expect(session.approve(reviewed.id)).rejects.toThrow(/100 chi/);
+  expect(send).not.toHaveBeenCalled();
+  await expect(session.approve(reviewed.id)).rejects.toThrow(/review/i);
+  feeCap.mockResolvedValue(350000);
+  const higher = await session.prepare("test", { ...intent, chi: 350000 });
+  await session.approve(higher.id);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ function: "pay" }), 350000);
+});
+
 describe("private wallet product session", () => {
   it("persists the new private wallet and invoice before exposing either", async () => {
     const { session, order, backup } = setup();
@@ -206,6 +229,7 @@ describe("private product network profile and offline restoration", () => {
         expect(prev).toEqual(saved);
         saved = next;
       },
+      feeCap: async () => 200_000,
       history,
       execute: async (req) =>
         req.op === "restore" && req.password === "pw"
@@ -267,7 +291,7 @@ describe("private product network profile and offline restoration", () => {
     expect(estimateChi).toHaveBeenLastCalledWith(user.sender, {
       contract: "currency", function: "approve",
       kwargs: { to: scope.pool, amount: { __fixed__: "0" } },
-    }, pin, expect.any(Function));
+    }, pin, expect.any(Function), 200000);
     estimateChi.mockImplementationOnce(async (_payer, _call, _pin, current) => {
       await current();
       saved()!.pending = {hash: "A".repeat(64), wire: "AA=="};
@@ -382,6 +406,7 @@ it("resumes an interrupted deposit from the original signed bytes in a new walle
       stored = next;
     },
     history,
+    feeCap: async () => 200_000,
     execute: prove,
     send: async (_call, _chi, _guard, saveSigned) => {
       await saveSigned(prepared);
@@ -446,6 +471,7 @@ it("reviews exact public currency allowances including a zero revocation separat
     read: async () => "{}",
     save: async () => {},
     current: async () => {},
+    feeCap: async () => 200_000,
     history: async () => ({
       height: "1",
       history: { height: 1, block_hash: "a".repeat(64), notes: [], spent: [] },
@@ -492,6 +518,7 @@ it("rejects a public withdrawal amount or destination different from the reviewe
     read: async () => "{}",
     save: async () => {},
     current: async () => {},
+    feeCap: async () => 200_000,
     history: async () => ({
       height: "1",
       history: { height: 1, block_hash: "a".repeat(64), notes: [], spent: [] },
@@ -550,6 +577,7 @@ it("invalidates an earlier review when another session prepares a deposit at the
       if (previous !== stored) throw Error("stale write");
       stored = next;
     },
+    feeCap: async () => 200_000,
     history: async () => ({
       height: "1",
       history: { height: 1, block_hash: "1".repeat(64), notes: [], spent: [] },
@@ -587,7 +615,7 @@ describe("opt-in private pool allowance fee estimation", () => {
     const { session, order } = setup({ estimateChi, send });
     await session.create("device secret");
     const review = await session.prepare("device secret", draft);
-    expect(estimateChi.mock.calls).toEqual([[payer, call]]);
+    expect(estimateChi.mock.calls).toEqual([[payer, call, 200000]]);
     expect(review.chi).toBe(402);
     expect(order).toEqual(["create", "save"]);
     expect(send).not.toHaveBeenCalled();
@@ -674,16 +702,18 @@ describe("opt-in private pool allowance fee estimation", () => {
   it("simulates a reconstructed canonical public allowance and uses the SDK's capped two-chi margin", async () => {
     const estimateChi = vi.fn(async () => ({ estimated: 400, simulation: {status: 0, chi_used: 400} }));
     const client = { estimateChi };
-    expect(await estimatePrivatePaymentChi(client, payer, call)).toBe(402);
+    expect(await estimatePrivatePaymentChi(client, payer, call, 200000)).toBe(402);
     expect(estimateChi.mock.calls).toEqual([[{sender: payer, ...call}]]);
     for (const decimal of ["0", "1", "1.2"]) {
       const kwargs = { ...call.kwargs, amount: { __fixed__: decimal } };
-      expect(await estimatePrivatePaymentChi(client, payer, { ...call, kwargs })).toBe(402);
+      expect(await estimatePrivatePaymentChi(client, payer, { ...call, kwargs }, 200000)).toBe(402);
       expect(estimateChi).toHaveBeenLastCalledWith({sender: payer, ...call, kwargs});
     }
+    expect(await estimatePrivatePaymentChi(client, payer, call, 401)).toBe(401);
+    await expect(estimatePrivatePaymentChi(client, payer, call, 399)).rejects.toThrow(/399 chi/);
     for (const raw of [199999, 200000]) {
       estimateChi.mockResolvedValueOnce({ estimated: raw, simulation: { status: 0, chi_used: raw } });
-      expect(await estimatePrivatePaymentChi(client, payer, call)).toBe(200000);
+      expect(await estimatePrivatePaymentChi(client, payer, call, 200000)).toBe(200000);
     }
     for (const response of [
       { estimated: 400, simulation: {status: 1, chi_used: 400} },
@@ -692,7 +722,7 @@ describe("opt-in private pool allowance fee estimation", () => {
       ...[0, 0.5, 200001, Infinity].map(n => ({ estimated: n, simulation: {status: 0, chi_used: n} })),
     ]) {
       estimateChi.mockResolvedValueOnce(response as Awaited<ReturnType<typeof estimateChi>>);
-      await expect(estimatePrivatePaymentChi(client, payer, call)).rejects.toThrow();
+      await expect(estimatePrivatePaymentChi(client, payer, call, 200000)).rejects.toThrow();
     }
   });
 
@@ -706,7 +736,7 @@ describe("opt-in private pool allowance fee estimation", () => {
       {...call, kwargs: {...call.kwargs, amount: {__fixed__: "0.00000012", other: "secret"}}},
       {...call, kwargs: {...call.kwargs, amount: {__fixed__: "1.2000"}}},
     ]) {
-      await expect(estimatePrivatePaymentChi({estimateChi}, payer, bad)).rejects.toThrow();
+      await expect(estimatePrivatePaymentChi({estimateChi}, payer, bad, 200000)).rejects.toThrow();
     }
     expect(estimateChi).not.toHaveBeenCalled();
   });

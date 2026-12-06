@@ -11,20 +11,19 @@ import type { SimulateRequest } from "./types.js";
  */
 export const CHI_ESTIMATE_MARGIN = 2;
 
-/**
- * The chain's per-transaction chi cap (genesis fee policy `max_tx_chi`).
- * CheckTx refuses a transaction that supplies more.
- */
+/** Default for callers that do not supply a chain-specific fee policy. */
 export const MAX_TX_CHI = 200_000;
 
 /** The chi to supply for a call whose simulation used `estimated` chi. */
-export function chiToSupply(estimated: number): number {
-  if (estimated > MAX_TX_CHI) {
+export function chiToSupply(estimated: number, maxTxChi = MAX_TX_CHI): number {
+  if (!Number.isSafeInteger(maxTxChi) || maxTxChi < 1)
+    throw new TransactionError("invalid per-transaction chi limit");
+  if (estimated > maxTxChi) {
     throw new TransactionError(
-      `the simulated cost of ${estimated} chi exceeds the per-transaction limit of ${MAX_TX_CHI} chi`
+      `the simulated cost of ${estimated} chi exceeds the per-transaction limit of ${maxTxChi} chi`
     );
   }
-  return Math.min(estimated + CHI_ESTIMATE_MARGIN, MAX_TX_CHI);
+  return Math.min(estimated + CHI_ESTIMATE_MARGIN, maxTxChi);
 }
 
 export function isNativePoolRecordCall(request: Pick<SimulateRequest, "contract" | "function">): boolean {

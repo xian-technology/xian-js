@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { loadMatRiCTHistory } from "../src/matrict/rpc.js";
+import { loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "../src/matrict/rpc.js";
 const scope = {
   chain_id: "local",
   pool: "con_native_shielded_pool",
@@ -21,6 +21,9 @@ function validator(
   change: Record<string, unknown> = {},
   pageChange: Record<string, unknown> = {},
   successor = app_hash,
+  policy: unknown = {tx_fee_mode: "paid_metered", max_tx_chi: 320000, max_block_chi: 640000},
+  policyHeight = 4,
+  policyMetadata: Record<string, unknown> = {},
 ): typeof fetch {
   return async (url, o) => {
     const { method, params } = JSON.parse(String(o?.body));
@@ -43,7 +46,8 @@ function validator(
     } else {
       const s = { ...status, ...change };
       let data;
-      if (params.path === "/matrict/status") data = s;
+      if (params.path === "/get/__fee_policy") data = policy;
+      else if (params.path === "/matrict/status") data = s;
       else if (params.path === "/matrict/notes/start=0/limit=2")
         data = {
           ...s,
@@ -63,8 +67,11 @@ function validator(
       result = {
         response: {
           code: 0,
-          height: String(s.height),
+          info: "dict",
+          key: Buffer.from(params.path.slice(5)).toString("base64"),
+          height: String(params.path === "/get/__fee_policy" ? policyHeight : s.height),
           value: Buffer.from(JSON.stringify(data)).toString("base64"),
+          ...(params.path === "/get/__fee_policy" ? policyMetadata : {}),
         },
       };
     }
@@ -128,4 +135,21 @@ it("accepts an authenticated historical checkpoint after the chain has advanced"
       fetch: validator(),
     }),
   ).rejects.toThrow();
+});
+
+it("reads the live paid cap from the scoped validator and rejects invalid or stale policies", async () => {
+  const cap = (fetch: typeof globalThis.fetch) => loadPrivatePaymentFeeCap({ ...opts, fetch });
+  expect(await cap(validator())).toBe(320000);
+  const paid = { tx_fee_mode: "paid_metered", max_tx_chi: 91, max_block_chi: 101 };
+  for (const data of [null, {}, { ...paid, extra: 1 }, { ...paid, tx_fee_mode: "free_metered" },
+    { ...paid, max_tx_chi: "91" }, { ...paid, max_tx_chi: 0 }, { ...paid, max_block_chi: 90 },
+    { ...paid, max_tx_chi: 1_000_001, max_block_chi: 2_000_000 }, { ...paid, max_block_chi: 10_000_001 }]) {
+    await expect(cap(validator({}, {}, app_hash, data))).rejects.toThrow();
+  }
+  for (const metadata of [{ height: null }, { height: [4] }, { height: "04" }, { info: "str" }, { key: "" }, { code: 1 }])
+    await expect(cap(validator({}, {}, app_hash, paid, 4, metadata))).rejects.toThrow();
+  for (const limit of [1, 1_000_000])
+    expect(await cap(validator({}, {}, app_hash, { ...paid, max_tx_chi: limit, max_block_chi: limit }))).toBe(limit);
+  await expect(cap(validator({}, {}, app_hash, paid, 3))).rejects.toThrow();
+  await expect(cap(validator({ pool_id: "ff".repeat(32) }))).rejects.toThrow();
 });

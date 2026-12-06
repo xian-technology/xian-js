@@ -10,7 +10,7 @@ import type {
 } from "./types.js";
 export * from "./types.js";
 export { createMatRiCTProver } from "./prover.js";
-export { loadMatRiCTHistory } from "./rpc.js";
+export { loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "./rpc.js";
 export type { MatRiCTHistoryOptions, MatRiCTTrust } from "./rpc.js";
 
 export async function executeMatRiCTWallet(
