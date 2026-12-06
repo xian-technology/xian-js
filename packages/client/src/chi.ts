@@ -1,4 +1,5 @@
 import { TransactionError } from "./errors.js";
+import type { SimulateRequest } from "./types.js";
 
 /**
  * Chi added to the simulated estimate. A simulation is exact for the state it
@@ -24,4 +25,13 @@ export function chiToSupply(estimated: number): number {
     );
   }
   return Math.min(estimated + CHI_ESTIMATE_MARGIN, MAX_TX_CHI);
+}
+
+export function requireSafeSimulation(request: Pick<SimulateRequest, "contract" | "function">): void {
+  if (
+    request.contract === "con_native_shielded_pool" &&
+    ["deposit", "pay", "withdraw"].includes(request.function)
+  ) {
+    throw new TransactionError("Keep native pool records local and supply an explicit chi budget.");
+  }
 }

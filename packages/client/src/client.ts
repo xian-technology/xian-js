@@ -17,7 +17,7 @@ import {
   sortKeysDeep,
   utf8ToBytes
 } from "./encoding.js";
-import { chiToSupply } from "./chi.js";
+import { chiToSupply, requireSafeSimulation } from "./chi.js";
 import { isValidEd25519Signature } from "./ed25519.js";
 import { AbciError, RpcError, SimulationError, TransactionError, TransportError, TxNotFoundError, TxTimeoutError } from "./errors.js";
 import { NonceReservationManager } from "./nonce-reservation.js";
@@ -968,6 +968,7 @@ export class XianClient {
   }
 
   async simulate(request: SimulateRequest): Promise<Record<string, unknown>> {
+    requireSafeSimulation(request);
     const payload = sortKeysDeep({
       contract: request.contract,
       function: request.function,
@@ -997,9 +998,10 @@ export class XianClient {
   }
 
   async buildTx(request: BuildTxRequest): Promise<XianUnsignedTransaction> {
+    let chiSupplied = request.chiSupplied ?? request.chi;
+    if (chiSupplied == null) requireSafeSimulation(request);
     const chainId = request.chainId ?? (await this.getChainId());
     const nonce = request.nonce ?? (await this.getNonce(request.sender));
-    let chiSupplied = request.chiSupplied ?? request.chi;
 
     if (chiSupplied == null) {
       // Exactly the simulated chi of the signed envelope, for a call whose

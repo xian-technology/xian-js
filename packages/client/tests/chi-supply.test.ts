@@ -60,6 +60,23 @@ describe("chiToSupply", () => {
 });
 
 describe("automatic chi", () => {
+  it.each(["deposit", "pay", "withdraw"])("keeps native pool %s records out of RPC simulation", async (method) => {
+    const fetchFn = simulationFetch(77);
+    const client = new XianClient({ rpcUrl: "http://127.0.0.1:1", chainId: "xian-local", fetchFn });
+    const call = {
+      ...request,
+      contract: "con_native_shielded_pool",
+      function: method,
+      kwargs: { record: "local-test-record" }
+    };
+
+    await expect(client.simulate(call)).rejects.toThrow(/explicit chi/);
+    await expect(client.buildTx(call)).rejects.toThrow(/explicit chi/);
+    const explicit = await client.buildTx({ ...call, chiSupplied: 100 });
+    expect(explicit.payload.chi_supplied).toBe(100);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it("reports the simulated chi as the estimate", async () => {
     const client = new XianClient({ rpcUrl: "http://127.0.0.1:1", fetchFn: simulationFetch(1001) });
     const estimate = await client.estimateChi(request);

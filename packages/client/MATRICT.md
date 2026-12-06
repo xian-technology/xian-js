@@ -6,6 +6,8 @@ notes and creates two private outputs. A withdrawal spends two notes, reveals
 the beneficiary and payout, and creates one private change output. The public
 fee payer submits an ordinary Xian account transaction to
 `con_native_shielded_pool`. The wallet supplies the single `record` argument.
+Supply an explicit `chiSupplied` when building the transaction. The client
+keeps the record out of RPC simulation.
 The pool must be enabled by the chain and provisioned with a unique 32-byte
 pool ID. Each portfolio and backup is specific to one chain and pool.
 
