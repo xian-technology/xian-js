@@ -12,9 +12,13 @@ export class BlockReceiptLookup {
 
   async find(): Promise<Record<string, unknown> | undefined> {
     const status = asRecord((await this.read("/status")).result);
-    const tip = Number(asRecord(status.sync_info).latest_block_height);
+    const syncInfo = asRecord(status.sync_info);
+    const tip = Number(syncInfo.latest_block_height);
     if (!Number.isSafeInteger(tip) || tip < 1) return;
-    this.nextHeight ??= Math.max(1, tip - 7);
+    const earliest = Number(syncInfo.earliest_block_height);
+    this.nextHeight = Math.max(
+      this.nextHeight ?? tip - 7, Number.isSafeInteger(earliest) ? earliest : 1, 1
+    );
     while (this.nextHeight <= tip) {
       const result = await this.readBlock(this.nextHeight);
       if (result !== undefined) return result;

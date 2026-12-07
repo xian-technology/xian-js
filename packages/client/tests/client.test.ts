@@ -11,7 +11,7 @@ import {
   XianClient
 } from "../src/index";
 import type { XianWebSocketLike } from "../src/types";
-import { decodeSubmittedTransaction } from "../src/transaction";
+import { decodeSubmittedTransaction, prepareTransaction } from "../src/transaction";
 
 function encodeBase64Utf8(value: string): string {
   return btoa(value);
@@ -1107,6 +1107,61 @@ describe("@xian-tech/client", () => {
     expect(receipt.success).toBe(true);
     expect(receipt.txHash).toBe("ABC123");
     expect(attempts).toBe(2);
+  });
+
+  it.each([
+    { first: 10, retained: 10, expected: [10, 12] },
+    { first: 10, retained: 1, expected: [3, 4, 5, 6, 7, 8, 9, 10, 12] },
+    { first: 5, retained: undefined, expected: [1, 2, 3, 4, 5, 12] },
+  ])("finds a receipt above the retention floor $retained when indexing is disabled", async ({
+    first, retained, expected
+  }) => {
+    const tx = prepareTransaction({
+      payload: {
+        chain_id: "local", sender: "a".repeat(64), nonce: 0, chi_supplied: 100,
+        contract: "currency", function: "transfer", kwargs: { to: "bob", amount: 1 }
+      },
+      metadata: { signature: "b".repeat(128) }
+    });
+    const requestedBlocks: number[] = [];
+    let statusPolls = 0;
+    let retainedHeight = retained;
+    const fetchFn: typeof fetch = async (input) => {
+      const { pathname, searchParams } = new URL(String(input));
+      if (pathname === "/tx") return jsonResponse({ error: { message: "transaction indexing is disabled" } });
+      if (pathname === "/status") {
+        const height = statusPolls++ === 0 ? first : 12;
+        if (height === 12) retainedHeight = 12;
+        return jsonResponse({ result: { sync_info: {
+          earliest_block_height: retainedHeight?.toString(), latest_block_height: String(height)
+        } } });
+      }
+      if (pathname === "/block") {
+        const height = Number(searchParams.get("height"));
+        requestedBlocks.push(height);
+        if (retainedHeight !== undefined && height < retainedHeight) {
+          return jsonResponse({ error: { message: "height was pruned" } });
+        }
+        return jsonResponse({ result: { block: { data: { txs: height === 12 ? [tx.rpcBase64] : [] } } } });
+      }
+      if (pathname === "/block_results") {
+        return jsonResponse({ result: { txs_results: [{ code: 0 }] } });
+      }
+      throw new Error(`unexpected path: ${pathname}`);
+    };
+    const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657", fetchFn });
+
+    vi.useFakeTimers();
+    try {
+      await Promise.all([
+        expect(client.waitForTx(tx.txHash, { timeoutMs: 200, pollIntervalMs: 1 }))
+          .resolves.toMatchObject({ success: true, txHash: tx.txHash }),
+        vi.advanceTimersByTimeAsync(200)
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(requestedBlocks).toEqual(expected);
   });
 
   it("surfaces malformed websocket payloads through onError", async () => {
