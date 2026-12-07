@@ -407,7 +407,7 @@ export class XianClient {
     this.requestTimeoutMs =
       options.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.watch = new WatchApi({
-      dashboardUrl: this.dashboardUrl,
+      dashboardUrl: options.dashboardUrl,
       webSocketFactory: options.webSocketFactory
     });
   }
@@ -828,12 +828,7 @@ export class XianClient {
   async listTxsForBlock(
     blockRef: number | string
   ): Promise<XianIndexedTransaction[]> {
-    const value = await this.abciValue<unknown>(`/txs_for_block/${blockRef}`);
-    return Array.isArray(value)
-      ? value
-          .filter((item): item is Record<string, unknown> => item != null && typeof item === "object")
-          .map((item) => normalizeIndexedTransaction(item, this.vmProfile))
-      : [];
+    return this.listIndexedTransactions(`/txs_for_block/${blockRef}`);
   }
 
   async listTxsBySender(
@@ -842,14 +837,9 @@ export class XianClient {
   ): Promise<XianIndexedTransaction[]> {
     const limit = pageLimit(options);
     const offset = pageOffset(options);
-    const value = await this.abciValue<unknown>(
+    return this.listIndexedTransactions(
       `/txs_by_sender/${sender}/limit=${limit}/offset=${offset}`
     );
-    return Array.isArray(value)
-      ? value
-          .filter((item): item is Record<string, unknown> => item != null && typeof item === "object")
-          .map((item) => normalizeIndexedTransaction(item, this.vmProfile))
-      : [];
   }
 
   async listTxsByContract(
@@ -858,9 +848,13 @@ export class XianClient {
   ): Promise<XianIndexedTransaction[]> {
     const limit = pageLimit(options);
     const offset = pageOffset(options);
-    const value = await this.abciValue<unknown>(
+    return this.listIndexedTransactions(
       `/txs_by_contract/${contract}/limit=${limit}/offset=${offset}`
     );
+  }
+
+  private async listIndexedTransactions(path: string): Promise<XianIndexedTransaction[]> {
+    const value = await this.abciValue<unknown>(path);
     return Array.isArray(value)
       ? value
           .filter((item): item is Record<string, unknown> => item != null && typeof item === "object")

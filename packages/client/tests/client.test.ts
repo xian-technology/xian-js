@@ -436,6 +436,20 @@ describe("@xian-tech/client", () => {
     await subscription.unsubscribe();
   });
 
+  it.each(["", "#overview"])("preserves dashboard query parameters with fragment %j", async (fragment) => {
+    const webSocketFactory = vi.fn((url: string) => new FakeSocket(url, []));
+    const client = new XianClient({
+      rpcUrl: "http://127.0.0.1:26657",
+      dashboardUrl: `https://dashboard.example/xian/?route=node/${fragment}`,
+      webSocketFactory
+    });
+
+    const subscription = client.watch.blocks(vi.fn());
+
+    expect(webSocketFactory).toHaveBeenCalledWith("wss://dashboard.example/xian/ws?route=node/");
+    await subscription.unsubscribe();
+  });
+
   it("falls back to direct state reads when balance simulation fails", async () => {
     const fetchFn = vi.fn(async (input: string | URL) => {
       const url = String(input);
@@ -716,7 +730,11 @@ describe("@xian-tech/client", () => {
       const path = decodeURIComponent(url.searchParams.get("path") ?? "");
       if (
         url.pathname.endsWith("/abci_query") &&
-        path.includes("/txs_by_contract/governance/limit=10/offset=0")
+        [
+          "/txs_by_contract/governance/limit=10/offset=0",
+          "/txs_by_sender/alice/limit=10/offset=0",
+          "/txs_for_block/12"
+        ].some((route) => path.includes(route))
       ) {
         return jsonResponse({
           result: {
@@ -867,6 +885,8 @@ describe("@xian-tech/client", () => {
       }
     ]);
     expect(indexedTransactions[0]?.raw).not.toHaveProperty("hash");
+    await expect(client.listTxsBySender("alice", { limit: 10 })).resolves.toEqual(indexedTransactions);
+    await expect(client.listTxsForBlock(12)).resolves.toEqual(indexedTransactions);
     await expect(
       client.listEvents("governance", "ProposalVoted", { afterId: 4, limit: 5 })
     ).resolves.toMatchObject([

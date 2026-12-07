@@ -155,7 +155,9 @@ export class WatchApi {
     if (!this.options.dashboardUrl) {
       throw new TransportError("dashboardUrl is required for websocket subscriptions");
     }
-    const url = new URL(`${this.options.dashboardUrl.replace(/\/+$/, "")}/ws`);
+    const url = new URL(this.options.dashboardUrl);
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/ws`;
+    url.hash = "";
     if (url.protocol === "http:") {
       url.protocol = "ws:";
     } else if (url.protocol === "https:") {
