@@ -25,15 +25,16 @@ let clientNonce = 7;
 const clientObserved = [];
 const client = new XianClient({
   rpcUrl: "http://node",
-  fetchFn: async (input) => {
+  fetchFn: async (input, init) => {
     const url = new URL(String(input));
     if (url.pathname === "/abci_query") {
       return response({ result: { response: {
         code: 0, value: Buffer.from(String(clientNonce)).toString("base64")
       } } });
     }
-    const encoded = JSON.parse(url.searchParams.get("tx"));
-    const tx = JSON.parse(Buffer.from(encoded.replace(/^0x/, ""), "hex").toString("utf8"));
+    const { params } = JSON.parse(init.body);
+    const encoded = Buffer.from(params.tx, "base64").toString("ascii");
+    const tx = JSON.parse(Buffer.from(encoded, "hex").toString("utf8"));
     clientObserved.push(tx.payload.nonce);
     return response({ result: { hash: "hash", code: 0 } });
   }

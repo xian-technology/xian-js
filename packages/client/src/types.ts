@@ -269,6 +269,7 @@ export interface TransactionReceipt {
 export interface TransactionSubmission {
   submitted: boolean;
   accepted: boolean | null;
+  /** Included in a committed block. Use receipt.success for the execution outcome. */
   finalized: boolean;
   txHash?: string;
   message?: unknown;

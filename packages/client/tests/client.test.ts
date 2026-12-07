@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  base64ToBytes,
   base64ToUtf8,
   bytesToUtf8,
-  decodeRuntime,
   hexToBytes
 } from "../src/encoding";
 import {
@@ -11,6 +11,7 @@ import {
   XianClient
 } from "../src/index";
 import type { XianWebSocketLike } from "../src/types";
+import { decodeSubmittedTransaction } from "../src/transaction";
 
 function encodeBase64Utf8(value: string): string {
   return btoa(value);
@@ -93,7 +94,7 @@ describe("@xian-tech/client", () => {
       if (url.endsWith("/status")) {
         return jsonResponse({ result: { node_info: { network: "xian-local" } } });
       }
-      if (url.includes("/broadcast_tx_sync")) {
+      if (new URL(url).pathname === "/") {
         return jsonResponse({
           result: {
             hash: "ABC123",
@@ -128,13 +129,11 @@ describe("@xian-tech/client", () => {
   it("submits contract source", async () => {
     const signer = new Ed25519Signer("2".repeat(64));
     let signedPayload: Record<string, unknown> | null = null;
-    const fetchFn = vi.fn(async (input: string | URL) => {
+    const fetchFn = vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
-      if (url.pathname.endsWith("/broadcast_tx_sync")) {
-        const encoded = JSON.parse(url.searchParams.get("tx") ?? "\"\"");
-        const signed = decodeRuntime<Record<string, unknown>>(
-          bytesToUtf8(hexToBytes(encoded))
-        );
+      if (url.pathname === "/") {
+        const { params } = JSON.parse(String(init?.body));
+        const signed = decodeSubmittedTransaction(base64ToBytes(params.tx), "xian_vm_v2") as Record<string, unknown>;
         signedPayload = signed?.payload as Record<string, unknown>;
         return jsonResponse({
           result: {
@@ -181,13 +180,11 @@ describe("@xian-tech/client", () => {
   it("deploys contract source without submitting client IR", async () => {
     const signer = new Ed25519Signer("2".repeat(64));
     let signedPayload: Record<string, unknown> | null = null;
-    const fetchFn = vi.fn(async (input: string | URL) => {
+    const fetchFn = vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
-      if (url.pathname.endsWith("/broadcast_tx_sync")) {
-        const encoded = JSON.parse(url.searchParams.get("tx") ?? "\"\"");
-        const signed = decodeRuntime<Record<string, unknown>>(
-          bytesToUtf8(hexToBytes(encoded))
-        );
+      if (url.pathname === "/") {
+        const { params } = JSON.parse(String(init?.body));
+        const signed = decodeSubmittedTransaction(base64ToBytes(params.tx), "xian_vm_v2") as Record<string, unknown>;
         signedPayload = signed?.payload as Record<string, unknown>;
         return jsonResponse({
           result: {

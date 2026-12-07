@@ -16,8 +16,9 @@ describe("shared canonical transaction vectors", () => {
       const client = new XianClient({
         rpcUrl: "http://127.0.0.1:26657",
         vmProfile: "xian_vm_v1",
-        fetchFn: (async (input: string | URL) => {
-          submitted = JSON.parse(new URL(String(input)).searchParams.get("tx")!);
+        fetchFn: (async (_input: string | URL, init?: RequestInit) => {
+          const { params } = JSON.parse(String(init?.body));
+          submitted = Buffer.from(params.tx, "base64").toString("ascii");
           return new Response(JSON.stringify({ result: { code: 0, hash: "test" } }));
         }) as typeof fetch
       });

@@ -24,21 +24,57 @@ const failedReceipt: TransactionReceipt = {
 describe("broadcast response and finality behavior", () => {
   it.each([
     ["async", "broadcast_tx_async"], ["checktx", "broadcast_tx_sync"], ["commit", "broadcast_tx_commit"]
-  ] as const)("uses the %s endpoint and canonical wire transaction", async (mode, endpoint) => {
+  ] as const)("uses the %s RPC method and canonical wire transaction", async (mode, method) => {
     const { client, fetchFn } = clientFor({ result: { code: 0 } });
     const submission = await client.broadcastTx(tx, { mode });
     const [input, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
     const url = new URL(input);
-    expect(url.pathname).toBe(`/${endpoint}`);
-    expect(url.searchParams.get("tx")).toBe(`"${prepareTransaction(tx).rpcHex}"`);
+    expect(url.pathname).toBe("/");
+    expect(url.search).toBe("");
     expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      jsonrpc: "2.0", id: 1, method, params: { tx: prepareTransaction(tx).rpcBase64 }
+    });
     expect(submission).toMatchObject({ nonce: 7, chiSupplied: 100, mode });
+  });
+
+  it("submits a large Ed25519 contract deployment through a bounded request target", async () => {
+    const deployment: XianSignedTransaction = {
+      ...tx,
+      payload: {
+        ...tx.payload,
+        contract: "submission",
+        function: "submit_contract",
+        kwargs: { name: "con_hello", code: `@export\ndef hello():\n    return "${"h".repeat(4096)}"\n` }
+      }
+    };
+    const prepared = prepareTransaction(deployment);
+    const fetchFn = vi.fn(async (input: string, init?: RequestInit) => {
+      const { pathname, search } = new URL(input);
+      if (pathname.length + search.length > 8192) {
+        return new Response(null, { status: 414 });
+      }
+      return Response.json({ result: { code: 0, hash: prepared.txHash } });
+    });
+    const client = new XianClient({ rpcUrl: "http://node/", fetchFn: fetchFn as typeof fetch });
+
+    await expect(client.broadcastTx(deployment)).resolves.toMatchObject({
+      accepted: true, txHash: prepared.txHash
+    });
+    const [input, init] = fetchFn.mock.calls[0]!;
+    expect(new URL(input).pathname).toBe("/");
+    expect(new URL(input).search).toBe("");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      jsonrpc: "2.0", id: 1, method: "broadcast_tx_sync", params: { tx: prepared.rpcBase64 }
+    });
   });
 
   it("defaults to CheckTx", async () => {
     const { client, fetchFn } = clientFor({ result: { code: 0 } });
     expect((await client.broadcastTx(tx)).mode).toBe("checktx");
-    expect(String(fetchFn.mock.calls[0]?.[0])).toContain("broadcast_tx_sync");
+    const [, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).method).toBe("broadcast_tx_sync");
   });
 
   it.each([
@@ -72,24 +108,49 @@ describe("broadcast response and finality behavior", () => {
   });
 
   it.each([
-    [{ check_tx: { code: 0 }, deliver_tx: { code: 0 }, height: "5" }, true, true, undefined],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: "5" }, true, true, undefined],
     [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: 5 }, true, true, undefined],
-    [{ check_tx: { code: 0 }, deliver_tx: { code: 0 }, height: 0 }, true, false, "transaction was not finalized"],
-    [{ check_tx: { code: 0 }, deliver_tx: { code: 0 } }, true, false, "transaction was not finalized"],
-    [{ check_tx: { code: 0 }, deliver_tx: { code: 9, log: "execution failed" }, height: "5" }, true, false, "execution failed"],
-    [{ check_tx: { code: 0 }, deliver_tx: { code: 0, log: "delivery" }, tx_result: { code: 0 }, height: "0" }, true, false, "delivery"],
-    [{ check_tx: { code: 7, log: "admission failed" }, deliver_tx: { code: 0 }, height: "5" }, false, false, "admission failed"],
-    [{ check_tx: { code: "0" }, deliver_tx: { code: 0 }, height: "5" }, false, false, "CheckTx failed"],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: 0 }, true, false, "transaction was not finalized"],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 } }, true, false, "transaction was not finalized"],
+    [{ check_tx: { code: 0 }, tx_result: { code: 9, log: "execution failed" }, height: "5" }, true, true, "execution failed"],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0, log: "delivery" }, height: "0" }, true, false, "delivery"],
+    [{ check_tx: { code: 7, log: "admission failed" }, tx_result: { code: 0 }, height: "5" }, false, false, "admission failed"],
+    [{ check_tx: { code: "0" }, tx_result: { code: 0 }, height: "5" }, false, false, "CheckTx failed"],
     [{ check_tx: { code: 7, log: "" } }, false, false, ""],
-    [{ check_tx: { code: 0 }, deliver_tx: { code: 7, log: "" }, height: "5" }, true, false, ""],
+    [{ check_tx: { code: 0 }, tx_result: { code: 7, log: "" }, height: "5" }, true, true, ""],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: "invalid" }, true, false, "transaction was not finalized"],
+    [{ check_tx: { code: 0 }, tx_result: { code: "0" }, height: "5" }, true, false, "transaction was not finalized"],
     [{}, false, false, "CheckTx failed"]
   ])("preserves commit response outcome: %j", async (result, accepted, finalized, message) => {
-    const { client } = clientFor({ result });
+    const data = { result: { hash: "hash", ...result } };
+    const { client } = clientFor(data);
     const wait = vi.spyOn(client, "waitForTx");
-    await expect(client.broadcastTx(tx, { mode: "commit", waitForTx: true })).resolves.toMatchObject({
-      accepted, finalized, message
-    });
+    const submission = await client.broadcastTx(tx, { mode: "commit", waitForTx: true });
+    expect(submission).toMatchObject({ accepted, finalized, message, response: data });
+    if (finalized) {
+      expect(submission.receipt).toMatchObject({ success: message === undefined, txHash: "hash", transaction: tx });
+    } else {
+      expect(submission.receipt).toBeUndefined();
+    }
     expect(wait).not.toHaveBeenCalled();
+  });
+
+  it("decodes commit execution data into a receipt without a separate lookup", async () => {
+    const signed = structuredClone(tx);
+    const execution = { status: 1, result: "contract rejected" };
+    const { client, fetchFn } = clientFor({ result: {
+      check_tx: { code: 0 }, hash: "hash", height: "5",
+      tx_result: { code: 1, data: Buffer.from(JSON.stringify(execution)).toString("base64") }
+    } });
+
+    const pending = client.broadcastTx(signed, { mode: "commit" });
+    signed.payload.nonce = 99;
+    signed.payload.kwargs.amount = "9";
+    const submission = await pending;
+    expect(submission).toMatchObject({ accepted: true, finalized: true, nonce: 7, receipt: {
+      success: false, execution, transaction: tx
+    } });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it.each(["async", "checktx"] as const)("attaches a finalized failed receipt in %s mode", async (mode) => {
@@ -145,7 +206,7 @@ describe("broadcast response and finality behavior", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
-  it.each([{ result: 7 }, { result: 0 }, { result: { check_tx: 0 } }, { result: { check_tx: 7 } }, { result: { deliver_tx: 7 } }])(
+  it.each([{ result: 7 }, { result: 0 }, { result: { check_tx: 0 } }, { result: { check_tx: 7 } }, { result: { tx_result: 7 } }])(
     "preserves malformed response errors: %j", async (data) => {
       const { client } = clientFor(data);
       await expect(client.broadcastTx(tx, { mode: "commit" })).rejects.toBeInstanceOf(TransportError);

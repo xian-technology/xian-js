@@ -197,6 +197,10 @@ const submission = await client.token("currency").transfer({
 console.log(submission.txHash, submission.accepted, submission.finalized);
 ```
 
+`finalized` indicates inclusion in a committed block, including failed execution.
+Read `receipt.success` for the execution outcome. The client gets the receipt
+from the `commit` response or by polling with `waitForTx: true`.
+
 `normalizeXianRecipient(text)` trims a simple-send recipient and canonicalizes
 64-hex public keys to lowercase. Named recipients retain their spelling.
 Wallets apply it before review: account balance keys are case-sensitive and

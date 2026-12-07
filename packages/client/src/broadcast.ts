@@ -1,5 +1,5 @@
 import { asRecord, readErrorMessage } from "./rpc-response.js";
-import type { BroadcastMode, TransactionSubmission, XianSignedTransaction } from "./types.js";
+import type { BroadcastMode, TransactionSubmission } from "./types.js";
 
 export const BROADCAST_ENDPOINTS: Record<BroadcastMode, string> = {
   async: "broadcast_tx_async",
@@ -7,25 +7,21 @@ export const BROADCAST_ENDPOINTS: Record<BroadcastMode, string> = {
   commit: "broadcast_tx_commit"
 };
 
-function commitMessage(
-  accepted: boolean,
-  finalized: boolean,
-  checkTx: Record<string, unknown>,
-  deliverTx: Record<string, unknown>
-): unknown {
-  if (!accepted) return checkTx.log ?? "CheckTx failed";
-  return finalized ? undefined : deliverTx.log ?? "transaction was not finalized";
+function isCommittedHeight(height: unknown): boolean {
+  return (typeof height === "string" || typeof height === "number") && /^\d*[1-9]\d*$/.test(String(height));
 }
 
 function commitOutcome(response: Record<string, unknown>) {
-  const checkTx = asRecord(response.check_tx ?? {});
-  const deliverTx = asRecord(response.deliver_tx ?? response.tx_result ?? {});
-  const accepted = checkTx.code === 0;
-  const finalized = accepted && deliverTx.code === 0 && String(response.height ?? "0") !== "0";
+  const admission = checkTxOutcome(asRecord(response.check_tx ?? {}));
+  const txResult = asRecord(response.tx_result ?? {});
+  if (!admission.accepted) {
+    return { ...admission, finalized: false };
+  }
+  const finalized = isCommittedHeight(response.height) && Number.isInteger(txResult.code);
   return {
-    accepted,
+    accepted: true,
     finalized,
-    message: commitMessage(accepted, finalized, checkTx, deliverTx)
+    message: finalized ? undefined : txResult.log ?? "transaction was not finalized"
   };
 }
 
@@ -52,10 +48,9 @@ function rpcErrorMessage(data: Record<string, unknown>): string | undefined {
 
 /** Decode admission/finality evidence; receipt polling belongs to the client. */
 export function parseBroadcastResponse(
-  tx: XianSignedTransaction,
   mode: BroadcastMode,
   data: Record<string, unknown>,
-  localTxHash?: string
+  prepared: Pick<TransactionSubmission, "nonce" | "chiSupplied" | "txHash">
 ): TransactionSubmission {
   const response = asRecord(data.result ?? {});
   const txHash = typeof response.hash === "string" ? response.hash : undefined;
@@ -66,8 +61,8 @@ export function parseBroadcastResponse(
     txHash,
     message: rpcErrorMessage(data),
     mode,
-    nonce: tx.payload.nonce,
-    chiSupplied: tx.payload.chi_supplied,
+    nonce: prepared.nonce,
+    chiSupplied: prepared.chiSupplied,
     response: data
   };
 
@@ -75,7 +70,7 @@ export function parseBroadcastResponse(
   if (duplicate !== undefined) {
     // The node cache holds these exact bytes, which proves neither admission
     // nor execution: unresolved until a receipt for the hash settles it.
-    return { ...submission, submitted: true, txHash: txHash ?? localTxHash, message: duplicate };
+    return { ...submission, submitted: true, txHash: txHash ?? prepared.txHash, message: duplicate };
   }
   if ("error" in data) return submission;
   if (mode === "commit") return { ...submission, ...commitOutcome(response) };

@@ -513,17 +513,11 @@ export class XianClient {
     return normalizeMaybeNumber(decoded);
   }
 
-  private normalizeTxLookup(data: Record<string, unknown>): TransactionReceipt {
+  private normalizeTxLookup(data: Record<string, unknown>, submittedTx?: string): TransactionReceipt {
     const result = asRecord(data.result ?? {});
     const txResult = asRecord(result.tx_result ?? {});
-    const executionText = txResult.data == null || txResult.data === ""
-      ? undefined : base64ToUtf8(String(txResult.data));
-    const execution = executionText === undefined ? undefined :
-      this.vmProfile === "xian_vm_v2" ? decodeRuntime(executionText, this.vmProfile) : parseJsonResult(executionText);
-    const transaction = result.tx == null ? undefined : (this.decodeTxRecord(String(result.tx)) as XianSignedTransaction);
-
-    const code = txResult.code;
-    const success = typeof code === "number" ? code === 0 : false;
+    const execution = this.decodeTxExecution(txResult.data);
+    const success = txResult.code === 0;
     const txHash = typeof result.hash === "string" ? result.hash : undefined;
 
     return {
@@ -531,13 +525,20 @@ export class XianClient {
       txHash,
       message: success ? undefined : execution ?? txResult.log ?? "Transaction failed",
       response: data,
-      transaction,
+      transaction: this.decodeTxRecord(submittedTx ?? result.tx),
       execution
     };
   }
 
-  private decodeTxRecord(value: string): unknown {
-    return decodeSubmittedTransaction(base64ToBytes(value), this.vmProfile);
+  private decodeTxExecution(data: unknown): unknown {
+    if (data == null || data === "") return undefined;
+    const text = base64ToUtf8(String(data));
+    return this.vmProfile === "xian_vm_v2" ? decodeRuntime(text, this.vmProfile) : parseJsonResult(text);
+  }
+
+  private decodeTxRecord(value: unknown): XianSignedTransaction | undefined {
+    if (value == null) return undefined;
+    return decodeSubmittedTransaction(base64ToBytes(String(value)), this.vmProfile) as XianSignedTransaction;
   }
 
   async getGenesis(): Promise<Record<string, unknown>> {
@@ -1081,17 +1082,24 @@ export class XianClient {
     }
 
     const prepared = prepareTransaction(tx, this.vmProfile);
-    const endpoint = BROADCAST_ENDPOINTS[mode];
-    const hybrid = tx.metadata.tx_format !== undefined;
-    const url = new URL(hybrid ? `${this.rpcUrl}/` : `${this.rpcUrl}/${endpoint}`);
-    if (!hybrid) url.searchParams.set("tx", `"${prepared.rpcHex}"`);
-    const body = hybrid ? JSON.stringify({ jsonrpc: "2.0", id: 1, method: endpoint,
-      params: { tx: prepared.rpcBase64 } }) : undefined;
+    const submittedTx = prepared.rpcBase64;
+    const { nonce, chi_supplied: chiSupplied } = tx.payload;
+    const body = JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: BROADCAST_ENDPOINTS[mode],
+      params: { tx: submittedTx }
+    });
 
     // A sync/async refusal is the node's answer; a commit error can come
     // after admission (inclusion timeout), so it stays a lost response.
-    const data = await this.requestJson("POST", url.toString(), { rpcErrorAnswers: mode !== "commit", body });
-    const submission = parseBroadcastResponse(tx, mode, data, prepared.txHash);
+    const data = await this.requestJson("POST", `${this.rpcUrl}/`, { rpcErrorAnswers: mode !== "commit", body });
+    const submission = parseBroadcastResponse(mode, data, { nonce, chiSupplied, txHash: prepared.txHash });
+    if (mode === "commit" && submission.finalized) {
+      const receipt = this.normalizeTxLookup(data, submittedTx);
+      submission.txHash ??= prepared.txHash;
+      receipt.txHash = submission.txHash;
+      submission.receipt = receipt;
+      submission.message = receipt.message;
+    }
     return duplicateTxMessage(data) === undefined
       ? this.finalizeBroadcast(submission, options)
       : this.confirmDuplicate(submission, options);
