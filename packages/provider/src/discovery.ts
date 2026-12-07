@@ -1,4 +1,4 @@
-import { ProviderUnauthorizedError } from "./errors.js";
+import { ProviderUnauthorizedError, XianProviderError } from "./errors.js";
 import type {
   BroadcastMode,
   TransactionSubmission,
@@ -353,7 +353,18 @@ export class InjectedXianWallet {
     });
   }
 
-  prepareTransaction(intent: XianTransactionIntent): Promise<XianUnsignedTransaction> {
+  private async requireSenderBinding(intent: XianTransactionIntent): Promise<void> {
+    if (intent.expectedSender === undefined) {
+      return;
+    }
+    const info = await this.request<XianWalletInfo>({ method: "xian_getWalletInfo" });
+    if (info?.capabilities?.expectedSender !== true) {
+      throw new XianProviderError(4200, "Wallet does not support sender binding. Update the wallet and try again.");
+    }
+  }
+
+  async prepareTransaction(intent: XianTransactionIntent): Promise<XianUnsignedTransaction> {
+    await this.requireSenderBinding(intent);
     return this.request<XianUnsignedTransaction>({
       method: "xian_prepareTransaction",
       params: [{ intent }]
@@ -390,7 +401,7 @@ export class InjectedXianWallet {
     });
   }
 
-  sendCall(
+  async sendCall(
     intent: XianTransactionIntent,
     options?: {
       mode?: BroadcastMode;
@@ -399,6 +410,7 @@ export class InjectedXianWallet {
       pollIntervalMs?: number;
     }
   ): Promise<TransactionSubmission> {
+    await this.requireSenderBinding(intent);
     return this.request<TransactionSubmission>({
       method: "xian_sendCall",
       params: [

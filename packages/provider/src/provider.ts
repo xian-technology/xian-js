@@ -45,6 +45,8 @@ export interface XianWalletCapabilities {
   signTransaction: boolean;
   sendTransaction: boolean;
   sendCall: boolean;
+  /** The wallet enforces an intent's expected sender when preparing and sending calls. */
+  expectedSender?: boolean;
   switchChain: boolean;
   watchAsset: boolean;
 }
@@ -84,6 +86,8 @@ export interface XianTransactionIntent {
   function: string;
   kwargs: Record<string, unknown>;
   chainId?: string;
+  /** Require this wallet account to be the transaction sender. */
+  expectedSender?: string;
   chi?: XianNumber | string;
   chiSupplied?: XianNumber | string;
 }
@@ -162,6 +166,20 @@ function firstParamObject(params: unknown[] | Record<string, unknown> | undefine
 
 function isIdentifier(value: string): boolean {
   return /^[a-zA-Z][a-zA-Z0-9_]*$/.test(value);
+}
+
+export function assertExpectedSender(expectedSender: unknown, activeSender: string): void {
+  if (expectedSender === undefined) {
+    return;
+  }
+  if (typeof expectedSender !== "string" || expectedSender.trim() === "") {
+    throw new TypeError("expectedSender must be a non-empty account string");
+  }
+  if (expectedSender !== activeSender) {
+    throw new ProviderUnauthorizedError(
+      "Wallet account does not match the expected sender. Review the call and try again."
+    );
+  }
 }
 
 function parseOptionalXianNumber(
@@ -257,6 +275,7 @@ export class InMemoryXianProvider implements XianProvider {
       signTransaction: hasClient,
       sendTransaction: hasClient,
       sendCall: hasClient,
+      expectedSender: hasClient,
       switchChain: true,
       watchAsset: true
     };
@@ -319,8 +338,10 @@ export class InMemoryXianProvider implements XianProvider {
       throw new ProviderChainMismatchError();
     }
 
+    const sender = options?.sender ?? (await this.getAddress());
+    assertExpectedSender(intent.expectedSender, sender);
     return this.options.client.buildTx({
-      sender: options?.sender ?? (await this.getAddress()),
+      sender,
       contract: intent.contract,
       function: intent.function,
       kwargs: intent.kwargs,
@@ -491,6 +512,8 @@ export class InMemoryXianProvider implements XianProvider {
       throw new ProviderChainMismatchError();
     }
     const sender = await this.getAddress();
+    const { expectedSender } = transactionIntent;
+    assertExpectedSender(expectedSender, sender);
     const scope = { chainId, sender };
     let preparedTx: XianUnsignedTransaction | undefined;
     return this.nonceReservations.send(scope, {
@@ -507,6 +530,9 @@ export class InMemoryXianProvider implements XianProvider {
           sender,
           nonce: reservation.nonce
         });
+        if (expectedSender !== undefined) {
+          assertExpectedSender(expectedSender, await this.getAddress());
+        }
         return client.signTx(preparedTx, this.options.signer);
       },
       broadcast: (signedTx) => client.broadcastTx(signedTx, {

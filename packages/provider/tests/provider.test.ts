@@ -17,6 +17,67 @@ const signer = {
 };
 
 describe("@xian-tech/provider", () => {
+  it.each(["xian_prepareTransaction", "xian_sendCall"])(
+    "%s refuses to substitute a different sender",
+    async (method) => {
+      const client: XianProviderClient = {
+        getChainId: vi.fn(async () => "xian-local"),
+        buildTx: vi.fn(() => { throw new Error("must not build a transaction"); }),
+        signTx: vi.fn(),
+        broadcastTx: vi.fn()
+      };
+      const provider = new InMemoryXianProvider({ signer, client });
+      await provider.request({ method: "xian_connect" });
+
+      await expect(provider.request({
+        method,
+        params: [{ intent: { contract: "currency", function: "transfer", kwargs: {}, expectedSender: "b".repeat(64) } }]
+      })).rejects.toMatchObject({ code: 4100, message: expect.stringContaining("expected sender") });
+      expect(client.buildTx).not.toHaveBeenCalled();
+      expect(client.signTx).not.toHaveBeenCalled();
+      expect(client.broadcastTx).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([null, ""])("rejects an invalid sender binding (%j)", async (expectedSender) => {
+    const client: XianProviderClient = {
+      getChainId: vi.fn(async () => "xian-local"),
+      buildTx: vi.fn(), signTx: vi.fn(), broadcastTx: vi.fn()
+    };
+    const provider = new InMemoryXianProvider({ signer, client });
+    await provider.request({ method: "xian_connect" });
+
+    await expect(provider.request({
+      method: "xian_sendCall",
+      params: [{ intent: { contract: "currency", function: "transfer", kwargs: {}, expectedSender } }]
+    })).rejects.toThrow("expectedSender must be a non-empty account string");
+    expect(client.buildTx).not.toHaveBeenCalled();
+  });
+
+  it("rejects a sender change while a call is being built", async () => {
+    const expectedSender = signer.getAddress();
+    let activeSender = expectedSender;
+    const client: XianProviderClient = {
+      getChainId: vi.fn(async () => "xian-local"),
+      buildTx: vi.fn(async ({ sender, contract, function: method, kwargs }) => {
+        activeSender = "b".repeat(64);
+        return { payload: { sender, chain_id: "xian-local", contract, function: method, kwargs, nonce: 1, chi_supplied: 500 } };
+      }),
+      signTx: vi.fn(),
+      broadcastTx: vi.fn()
+    };
+    const provider = new InMemoryXianProvider({ signer: { ...signer, getAddress: () => activeSender }, client });
+    await provider.request({ method: "xian_connect" });
+
+    await expect(provider.request({
+      method: "xian_sendCall",
+      params: [{ intent: { contract: "currency", function: "transfer", kwargs: {}, expectedSender } }]
+    })).rejects.toMatchObject({ code: 4100 });
+    expect(client.buildTx).toHaveBeenCalledWith(expect.objectContaining({ sender: expectedSender }));
+    expect(client.signTx).not.toHaveBeenCalled();
+    expect(client.broadcastTx).not.toHaveBeenCalled();
+  });
+
   it("connects, emits events, and returns accounts", async () => {
     const client: XianProviderClient = {
       getChainId: vi.fn(async () => "xian-local"),
@@ -162,6 +223,7 @@ describe("@xian-tech/provider", () => {
 
   it("returns wallet info, prepares intent-based transactions, sends calls, and watches assets", async () => {
     const intent: XianTransactionIntent = {
+      expectedSender: signer.getAddress(),
       contract: "currency",
       function: "transfer",
       kwargs: { to: "bob", amount: "5" }

@@ -1,4 +1,5 @@
 export {
+  assertExpectedSender,
   InMemoryXianProvider,
   type InMemoryXianProviderOptions,
   type BroadcastMode,

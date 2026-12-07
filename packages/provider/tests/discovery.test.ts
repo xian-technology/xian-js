@@ -172,6 +172,7 @@ describe("@xian-tech/provider injected discovery", () => {
       wallet?.prepareTransaction({
         contract: "currency",
         function: "transfer",
+        expectedSender: "f".repeat(64),
         kwargs: { to: "bob", amount: "5" }
       })
     ).resolves.toEqual({
@@ -190,6 +191,7 @@ describe("@xian-tech/provider injected discovery", () => {
         {
           contract: "currency",
           function: "transfer",
+          expectedSender: "f".repeat(64),
           kwargs: { to: "bob", amount: "5" }
         },
         { mode: "checktx" }
@@ -217,6 +219,23 @@ describe("@xian-tech/provider injected discovery", () => {
     await expect(providerSigner?.signMessage("world")).rejects.toThrow(
       "canonical transaction payloads"
     );
+  });
+
+  it("refuses to forward bound intents when the wallet does not advertise support", async () => {
+    const provider = {
+      request: vi.fn(async () => ({ capabilities: { prepareTransaction: true, sendCall: true } })),
+      on: vi.fn(),
+      removeListener: vi.fn()
+    };
+    const wallet = new InjectedXianWallet(provider);
+    const intent = { contract: "currency", function: "transfer", kwargs: {}, expectedSender: "f".repeat(64) };
+
+    await expect(wallet.prepareTransaction(intent)).rejects.toMatchObject({ code: 4200 });
+    await expect(wallet.sendCall(intent)).rejects.toMatchObject({ code: 4200 });
+    expect(provider.request.mock.calls).toEqual([
+      [{ method: "xian_getWalletInfo" }],
+      [{ method: "xian_getWalletInfo" }]
+    ]);
   });
 
   it("keeps the default provider aligned when a wallet is re-registered by id", () => {
