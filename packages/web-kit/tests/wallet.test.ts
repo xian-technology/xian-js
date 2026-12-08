@@ -72,7 +72,7 @@ describe("@xian-tech/web-kit wallet helpers", () => {
       if (method === "xian_sendCall") {
         return {
           submitted: true,
-          accepted: true,
+          admission: "accepted",
           finalized: true,
           txHash: "ABC123"
         };
@@ -118,7 +118,7 @@ describe("@xian-tech/web-kit wallet helpers", () => {
   it("normalizes failed sendCall results into user-facing errors", () => {
     const failedReceipt: SendCallResult = {
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       receipt: { success: false, message: "contract assertion failed" }
     };
@@ -133,19 +133,23 @@ describe("@xian-tech/web-kit wallet helpers", () => {
 
   it("reports each unsettled outcome with the node message or a default", () => {
     const cases: [SendCallResult, string | null][] = [
-      [{ submitted: true, accepted: false, message: "bad nonce" }, "bad nonce"],
-      [{ submitted: true, accepted: false }, "Transaction was rejected by the node"],
-      [{ submitted: false, message: "offline" }, "offline"],
-      [{ submitted: false }, "Transaction was not submitted"],
-      [{ submitted: true, accepted: true, finalized: false, message: "pending" }, "pending"],
+      [{ submitted: true, admission: "rejected", finalized: false, message: "bad nonce" }, "bad nonce"],
+      [{ submitted: true, admission: "rejected", finalized: false }, "Transaction was rejected by the node"],
+      [{ submitted: false, admission: "unknown", finalized: false, message: "offline" }, "offline"],
+      [{ submitted: false, admission: "unknown", finalized: false }, "Transaction was not submitted"],
+      [{ submitted: true, admission: "accepted", finalized: false, message: "pending" }, "pending"],
       [
-        { submitted: true, accepted: true, finalized: false },
+        { submitted: true, admission: "accepted", finalized: false },
         "Transaction was not finalized before the timeout"
       ],
-      [{ submitted: true, accepted: true, finalized: true, error: "wallet closed" }, "wallet closed"],
-      [{ submitted: true, accepted: true, finalized: true, error: "  " }, null],
-      [{ submitted: true, accepted: true, finalized: true, receipt: { success: true } }, null],
-      [{ submitted: true, accepted: true, finalized: true, receipt: { success: false } }, "Transaction failed"]
+      [{ submitted: true, admission: "accepted", finalized: true }, "Transaction execution receipt was unavailable"],
+      [{ submitted: true, admission: "accepted", finalized: true, receipt: { success: true } }, null],
+      [{ submitted: true, admission: "unknown", finalized: true, receipt: { success: true } }, null],
+      [{ submitted: true, admission: "rejected", finalized: true, receipt: { success: true } }, null],
+      [{ submitted: true, admission: "accepted", finalized: false, receipt: { success: true } }, "Transaction was not finalized before the timeout"],
+      [{ submitted: true, admission: "accepted", finalized: false, receipt: { success: false } }, "Transaction was not finalized before the timeout"],
+      [{ submitted: true, admission: "unknown", finalized: true, receipt: { success: false, message: "" } }, "Transaction failed"],
+      [{ submitted: true, admission: "accepted", finalized: true, receipt: { success: false } }, "Transaction failed"]
     ];
     for (const [result, message] of cases) {
       expect(sendCallFailureMessage(result)).toBe(message);
@@ -155,7 +159,7 @@ describe("@xian-tech/web-kit wallet helpers", () => {
   it("explains an out-of-chi failure as a state change since the estimate", () => {
     const outOfChi: SendCallResult = {
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: true,
       receipt: { success: false, message: "VmExecutionError('Out of chi.')" }
     };

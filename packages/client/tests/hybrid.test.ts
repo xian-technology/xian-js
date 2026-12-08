@@ -204,7 +204,7 @@ describe("production account authorization", { timeout: 60000 }, () => {
         );
       }
     });
-    expect((await client.broadcastTx(tx)).accepted).toBe(true);
+    expect((await client.broadcastTx(tx)).admission).toBe("accepted");
     expect(called).toBe(true);
   });
   it("rejects malformed registry RPC responses instead of interpreting them as a legacy account", async () => {

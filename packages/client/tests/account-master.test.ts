@@ -63,7 +63,7 @@ describe("one master account backup", { timeout: 60000 }, () => {
     const vault = new AccountVault({ load: async () => state, save: async s => { state = structuredClone(s); } }, {
       getChainId: async () => "local-test", getNonce: async () => 0,
       getState: async (_, variable) => variable === "policy" ? { version: 1, enrollment_open: true, transition_chi: 1000 } : record,
-      broadcastTx: async tx => { record = tx.payload.kwargs.record; return { accepted: true } as never; },
+      broadcastTx: async tx => { record = tx.payload.kwargs.record; return { admission: "accepted" } as never; },
     });
     const old = await vault.begin(sender, "enroll"), file = await old.exportMasterBackup(password);
     await old.verifyMasterBackup(file, password); await vault.submit(old, "enroll", seed); await vault.reconcile(sender);

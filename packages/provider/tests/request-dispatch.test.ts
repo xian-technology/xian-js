@@ -19,7 +19,7 @@ function fixture(options?: { locked?: boolean; withoutClient?: boolean }) {
     buildTx: vi.fn(async () => tx),
     signTx: vi.fn(async (unsigned) => ({ ...unsigned, metadata: { signature: "signature" } })),
     broadcastTx: vi.fn(async (signed) => ({
-      submitted: true, accepted: true, finalized: false, mode: "checktx",
+      submitted: true, admission: "accepted", finalized: false, mode: "checktx",
       nonce: signed.payload.nonce, chiSupplied: signed.payload.chi_supplied, response: {}
     }))
   };

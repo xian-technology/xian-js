@@ -81,7 +81,7 @@ async function main() {
       timeoutMs: 60_000,
       pollIntervalMs: 250,
     });
-    if (submission.accepted === false || !submission.finalized || submission.receipt?.success === false) {
+    if (!submission.finalized || submission.receipt?.success !== true) {
       throw new Error(
         `${call.contract}.${call.function} failed: ${String(submission.message ?? "not finalized")}`,
       );

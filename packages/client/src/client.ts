@@ -1083,41 +1083,25 @@ export class XianClient {
       params: { tx: submittedTx }
     });
 
-    // A sync/async refusal is the node's answer; a commit error can come
-    // after admission (inclusion timeout), so it stays a lost response.
-    const data = await this.requestJson("POST", `${this.rpcUrl}/`, { rpcErrorAnswers: mode !== "commit", body });
+    const data = await this.requestJson("POST", `${this.rpcUrl}/`, { rpcErrorAnswers: true, body });
     const submission = parseBroadcastResponse(mode, data, { nonce, chiSupplied, txHash: prepared.txHash });
+    if (submission.submitted) submission.txHash ??= prepared.txHash;
     if (mode === "commit" && submission.finalized) {
       const receipt = this.normalizeTxLookup(data, submittedTx);
-      submission.txHash ??= prepared.txHash;
       receipt.txHash = submission.txHash;
       submission.receipt = receipt;
       submission.message = receipt.message;
+      return submission;
     }
-    return duplicateTxMessage(data) === undefined
-      ? this.finalizeBroadcast(submission, options)
-      : this.confirmDuplicate(submission, options);
-  }
-
-  /** A duplicate is confirmed only by a receipt for its hash, in every mode. */
-  private async confirmDuplicate(
-    submission: TransactionSubmission,
-    options?: BroadcastTxOptions
-  ): Promise<TransactionSubmission> {
-    if (options?.waitForTx && submission.txHash) {
-      submission.receipt = await this.waitForTx(submission.txHash, options);
-      submission.accepted = true;
-      submission.finalized = true;
-    }
-    return submission;
+    if (!submission.submitted || submission.admission === "rejected") return submission;
+    if (mode === "commit" && duplicateTxMessage(data) === undefined) return submission;
+    return this.finalizeBroadcast(submission, options);
   }
 
   private async finalizeBroadcast(
     submission: TransactionSubmission,
     options?: BroadcastTxOptions
   ): Promise<TransactionSubmission> {
-    if (!submission.submitted || submission.mode === "commit") return submission;
-    if (submission.mode === "checktx" && !submission.accepted) return submission;
     if (options?.waitForTx && submission.txHash) {
       submission.receipt = await this.waitForTx(submission.txHash, options);
       submission.finalized = true;

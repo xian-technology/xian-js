@@ -122,7 +122,7 @@ describe("@xian-tech/client", () => {
     const submission = await client.broadcastTx(signedTx, { mode: "checktx" });
 
     expect(submission.submitted).toBe(true);
-    expect(submission.accepted).toBe(true);
+    expect(submission.admission).toBe("accepted");
     expect(submission.txHash).toBe("ABC123");
   });
 

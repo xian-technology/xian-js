@@ -263,8 +263,6 @@ export interface EstimateChiResult {
 
 export interface TransactionSubmission {
   submitted: boolean;
-  /** Legacy submission status. Use admission for the observed CheckTx response. */
-  accepted: boolean | null;
   /** Observed CheckTx outcome. A receipt can establish execution independently. */
   admission: TransactionAdmission;
   /** Included in a committed block. Use receipt.success for the execution outcome. */

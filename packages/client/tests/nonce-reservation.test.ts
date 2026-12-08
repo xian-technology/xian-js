@@ -90,7 +90,7 @@ describe("XianClient automatic nonce reservations", () => {
 
     await expect(client.sendTx({ sender, signer: signer(sender), chainId: "chain-a",
       contract: "currency", function: "transfer", kwargs: {}, chi: 100, mode: "async"
-    })).resolves.toMatchObject({ accepted: null, finalized: false, nonce: 7 });
+    })).resolves.toMatchObject({ admission: "unknown", finalized: false, nonce: 7 });
     await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
     expect(observed).toEqual([7]);
 
@@ -112,7 +112,7 @@ describe("XianClient automatic nonce reservations", () => {
     }) as typeof fetch });
 
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
-      submitted: true, accepted: null, finalized: false, nonce: 7
+      submitted: true, admission: "unknown", finalized: false, nonce: 7
     });
     await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
 
@@ -135,7 +135,7 @@ describe("XianClient automatic nonce reservations", () => {
     await expect(client.sendTx({ sender, signer: signer(sender), chainId: "chain-a",
       contract: "currency", function: "transfer", kwargs: {}, chi: 100,
       mode: "async", waitForTx: true
-    })).resolves.toMatchObject({ accepted: null, finalized: true, receipt: { success: code === 0 } });
+    })).resolves.toMatchObject({ admission: "unknown", finalized: true, receipt: { success: code === 0 } });
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({ nonce: 8 });
     expect(observed).toEqual([7, 8]);
   });
@@ -214,11 +214,11 @@ describe("XianClient automatic nonce reservations", () => {
 
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
       submitted: true,
-      accepted: false,
+      admission: "rejected",
       nonce: 7
     });
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
-      accepted: true,
+      admission: "accepted",
       nonce: 7
     });
 
@@ -251,7 +251,7 @@ describe("XianClient automatic nonce reservations", () => {
       nonce: 8
     });
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
-      accepted: true,
+      admission: "accepted",
       nonce: 8
     });
 
@@ -611,9 +611,9 @@ describe("durable prepared transaction observer", () => {
     }) as typeof fetch });
 
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
-      submitted: false, accepted: null, finalized: false, nonce: 7, message: refusal
+      submitted: false, admission: "unknown", finalized: false, nonce: 7, message: refusal
     });
-    await expect(send(client, sender, signer(sender))).resolves.toMatchObject({ accepted: true, nonce: 7 });
+    await expect(send(client, sender, signer(sender))).resolves.toMatchObject({ admission: "accepted", nonce: 7 });
     expect(observed).toEqual([7, 7]);
   });
 
@@ -624,7 +624,7 @@ describe("durable prepared transaction observer", () => {
     ) as typeof fetch });
 
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
-      submitted: true, accepted: null, finalized: false, nonce: 7
+      submitted: true, admission: "unknown", finalized: false, nonce: 7
     });
     await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
   });
@@ -639,17 +639,29 @@ describe("durable prepared transaction observer", () => {
     await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
   });
 
-  it("keeps a commit-mode error, which can follow admission, unresolved", async () => {
+  it.each([200, 500])("keeps a commit-mode RPC error over HTTP %s unresolved", async (status) => {
     const sender = "a".repeat(64);
     const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL) =>
       String(input).includes("abci_query")
         ? nonceResponse(7)
-        : rpcRefusal("timed out waiting for tx to be included in a block")
+        : new Response(await rpcRefusal("timed out waiting for tx to be included in a block").text(), { status })
     ) as typeof fetch });
 
     await expect(client.sendTx({ sender, signer: signer(sender), chainId: "chain-a",
       contract: "currency", function: "transfer", kwargs: {}, chi: 100, mode: "commit"
     })).rejects.toBeInstanceOf(TransportError);
+    await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
+  });
+
+  it("keeps a nonce unresolved when a CheckTx response contains no valid status", async () => {
+    const sender = "a".repeat(64);
+    const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL) =>
+      String(input).includes("abci_query") ? nonceResponse(7) : jsonResponse({ result: { hash: "hash" } })
+    ) as typeof fetch });
+
+    await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
+      submitted: true, admission: "unknown", finalized: false, nonce: 7
+    });
     await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
   });
 });

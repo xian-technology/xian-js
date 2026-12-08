@@ -31,9 +31,7 @@ type Listener = (...args: unknown[]) => void;
 
 export interface TransactionSubmission {
   submitted: boolean;
-  accepted: boolean | null;
-  /** Older wallets may omit the observed CheckTx outcome. */
-  admission?: TransactionAdmission;
+  admission: TransactionAdmission;
   finalized: boolean;
   txHash?: string;
   message?: unknown;

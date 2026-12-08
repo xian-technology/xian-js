@@ -1,4 +1,5 @@
 import { asRecord, readErrorMessage } from "./rpc-response.js";
+import { TransportError } from "./errors.js";
 import type { BroadcastMode, TransactionAdmission, TransactionSubmission } from "./types.js";
 
 export const BROADCAST_ENDPOINTS: Record<BroadcastMode, string> = {
@@ -12,32 +13,32 @@ function isCommittedHeight(height: unknown): boolean {
 }
 
 function commitOutcome(response: Record<string, unknown>) {
-  const checkTx = checkTxOutcome(asRecord(response.check_tx ?? {}));
-  const txResult = asRecord(response.tx_result ?? {});
-  if (!checkTx.accepted) {
-    return { ...checkTx, finalized: false };
+  const checkTx = checkTxOutcome(rpcFields(response.check_tx));
+  const txResult = rpcFields(response.tx_result);
+  if (isCommittedHeight(response.height) && isResultCode(txResult.code)) {
+    return { ...checkTx, submitted: true, finalized: true, message: undefined };
   }
-  const finalized = isCommittedHeight(response.height) && Number.isInteger(txResult.code);
-  return {
-    ...checkTx,
-    finalized,
-    message: finalized ? undefined : txResult.log ?? "transaction was not finalized"
-  };
+  const message = checkTx.admission === "accepted"
+    ? txResult.log ?? "transaction was not finalized"
+    : checkTx.message;
+  return { ...checkTx, finalized: false, message };
 }
 
 const DUPLICATE_TX = /tx already exists in (?:cache|mempool)/i;
 
-function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+function rpcFields(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? asRecord(value) : {};
 }
 
 /** The node's duplicate-transaction message from any broadcast mode, if present. */
 export function duplicateTxMessage(data: Record<string, unknown>): string | undefined {
+  const error = rpcFields(data.error);
+  const result = rpcFields(data.result);
   const candidates = [
-    field(data.error, "data"),
-    field(data.error, "message"),
-    field(data.result, "log"),
-    field(field(data.result, "check_tx"), "log")
+    error.data,
+    error.message,
+    result.log,
+    rpcFields(result.check_tx).log
   ];
   return candidates.find((value): value is string => typeof value === "string" && DUPLICATE_TX.test(value));
 }
@@ -53,10 +54,9 @@ export function parseBroadcastResponse(
   prepared: Pick<TransactionSubmission, "nonce" | "chiSupplied" | "txHash">
 ): TransactionSubmission {
   const response = asRecord(data.result ?? {});
-  const txHash = typeof response.hash === "string" ? response.hash : undefined;
+  const txHash = typeof response.hash === "string" && response.hash ? response.hash : undefined;
   const submission: TransactionSubmission = {
     submitted: !("error" in data),
-    accepted: null,
     admission: "unknown",
     finalized: false,
     txHash,
@@ -73,7 +73,13 @@ export function parseBroadcastResponse(
     // nor execution: unresolved until a receipt for the hash settles it.
     return { ...submission, submitted: true, txHash: txHash ?? prepared.txHash, message: duplicate };
   }
-  if ("error" in data) return submission;
+  if ("error" in data) {
+    if (mode === "commit") {
+      // A commit-mode response may fail after the node admitted the transaction.
+      throw new TransportError(String(submission.message), { cause: data.error });
+    }
+    return submission;
+  }
   if (mode === "commit") return { ...submission, ...commitOutcome(response) };
   if (mode === "checktx") return { ...submission, ...checkTxOutcome(response) };
   return submission;
@@ -81,21 +87,24 @@ export function parseBroadcastResponse(
 
 function checkTxOutcome(
   response: Record<string, unknown>
-): Pick<TransactionSubmission, "accepted" | "admission" | "message"> {
+): Pick<TransactionSubmission, "submitted" | "admission" | "message"> {
   const { code, codespace, log } = response;
-  const accepted = code === 0;
+  const [submitted, admission] = observedAdmission(code, codespace);
+  const fallbackMessage = admission === "rejected" ? "CheckTx failed" : "CheckTx outcome unavailable";
   return {
-    accepted,
-    admission: observedAdmission(code, codespace),
-    message: accepted ? undefined : log ?? "CheckTx failed"
+    submitted,
+    admission,
+    message: admission === "accepted" ? undefined : log ?? (submitted ? fallbackMessage : undefined)
   };
 }
 
-function observedAdmission(code: unknown, codespace: unknown): TransactionAdmission {
+function observedAdmission(code: unknown, codespace: unknown): [boolean, TransactionAdmission] {
+  if (!isResultCode(code)) return [true, "unknown"];
   // The Malachite node wraps its own mempool refusals in a CheckTx-shaped result.
-  if (codespace === "mempool" || typeof code !== "number" ||
-      !Number.isInteger(code) || code < 0 || code > 0xffff_ffff) {
-    return "unknown";
-  }
-  return code === 0 ? "accepted" : "rejected";
+  if (codespace === "mempool") return [code === 0, "unknown"];
+  return [true, code === 0 ? "accepted" : "rejected"];
+}
+
+function isResultCode(code: unknown): code is number {
+  return typeof code === "number" && Number.isInteger(code) && code >= 0 && code <= 0xffff_ffff;
 }

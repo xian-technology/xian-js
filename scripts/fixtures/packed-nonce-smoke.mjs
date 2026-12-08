@@ -43,7 +43,7 @@ const sendClient = (mode) => client.sendTx({
   chainId: "local", sender, signer, contract: "currency", function: "transfer",
   kwargs: {}, chi: 100, mode
 });
-assert.equal((await sendClient("async")).accepted, null);
+assert.equal((await sendClient("async")).admission, "unknown");
 await assert.rejects(sendClient("checktx"), NonceReservationError);
 clientNonce = 8;
 assert.equal((await sendClient("checktx")).nonce, 8);
@@ -64,7 +64,7 @@ const provider = new InMemoryXianProvider({
     broadcastTx: async (tx, options) => {
       providerObserved.push(tx.payload.nonce);
       return {
-        submitted: true, accepted: options.mode === "async" ? null : true,
+        submitted: true, admission: options.mode === "async" ? "unknown" : "accepted",
         finalized: false, txHash: "hash", mode: options.mode,
         nonce: tx.payload.nonce, chiSupplied: 100, response: {}
       };
@@ -76,7 +76,7 @@ const sendProvider = (mode) => provider.request({
   method: "xian_sendCall",
   params: [{ intent: { contract: "currency", function: "transfer", kwargs: {}, chi: 100 }, mode }]
 });
-assert.equal((await sendProvider("async")).accepted, null);
+assert.equal((await sendProvider("async")).admission, "unknown");
 await assert.rejects(sendProvider("checktx"), ProviderNonceReservationError);
 providerNonce = 11;
 assert.equal((await sendProvider("checktx")).nonce, 11);

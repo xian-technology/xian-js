@@ -5,7 +5,7 @@ import type { NonceScope, NonceSubmission } from "../src/internal/nonce-reservat
 import type { XianNumber } from "../src/index";
 
 const scope = { chainId: "local", sender: "alice" };
-const admitted = { submitted: true, accepted: true, finalized: false };
+const admitted = { submitted: true, admission: "accepted", finalized: false } as const;
 
 class UnresolvedNonce extends Error {
   constructor(readonly details: NonceScope & { nonce: XianNumber }) {
@@ -49,10 +49,9 @@ describe("shared automatic nonce lifecycle", () => {
   });
 
   it.each([
-    { submitted: false, accepted: null, finalized: false },
-    { submitted: true, accepted: false, finalized: false },
-    { submitted: true, accepted: false, finalized: true }
-  ])("re-reads the network after definite rejection: %j", async (submission) => {
+    { submitted: false, admission: "unknown", finalized: false },
+    { submitted: true, admission: "rejected", finalized: false }
+  ] as const)("re-reads the network after definite rejection: %j", async (submission) => {
     const reservations = manager();
     await send(reservations, async () => 7, submission);
     expect((await send(reservations, async () => 12)).nonce).toBe(12);
@@ -60,21 +59,21 @@ describe("shared automatic nonce lifecycle", () => {
 
   it("does not reuse an admitted nonce when a later send is refused", async () => {
     const reservations = manager();
-    const refused = { submitted: true, accepted: false, finalized: false };
+    const refused = { submitted: true, admission: "rejected", finalized: false } as const;
     expect((await send(reservations)).nonce).toBe(7);
     expect((await send(reservations, async () => 7, refused)).nonce).toBe(8);
     expect((await send(reservations, async () => 7)).nonce).toBe(8);
   });
 
-  it("consumes a finalized nonce even without separate admission evidence", async () => {
+  it.each(["unknown", "rejected"] as const)("consumes a finalized nonce with %s admission", async (admission) => {
     const reservations = manager();
-    await send(reservations, async () => 7, { submitted: true, accepted: null, finalized: true });
+    await send(reservations, async () => 7, { submitted: true, admission, finalized: true });
     expect((await send(reservations)).nonce).toBe(8);
   });
 
   it("quarantines an acknowledgement until network evidence advances past its nonce", async () => {
     const reservations = manager();
-    const submission = { submitted: true, accepted: null, finalized: false };
+    const submission = { submitted: true, admission: "unknown", finalized: false } as const;
     expect((await send(reservations, async () => 7, submission)).nonce).toBe(7);
     for (const nonce of [6, 7]) {
       await expect(send(reservations, async () => nonce)).rejects.toMatchObject({
@@ -150,7 +149,7 @@ describe("shared automatic nonce lifecycle", () => {
 
   it("resets a reconciled quarantine and re-reads the network", async () => {
     const reservations = manager();
-    await send(reservations, async () => 7, { submitted: true, accepted: null, finalized: false });
+    await send(reservations, async () => 7, { submitted: true, admission: "unknown", finalized: false });
     await reservations.reset(scope);
     expect((await send(reservations, async () => 7)).nonce).toBe(7);
   });

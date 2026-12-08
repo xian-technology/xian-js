@@ -379,7 +379,7 @@ it("resumes an interrupted deposit from the original signed bytes in a new walle
   const prepared = prepareTransaction(signed);
   const submit = vi.fn(async () => ({
     submitted: true,
-    accepted: true,
+    admission: "accepted",
     finalized: false,
     mode: "checktx" as const,
     txHash: prepared.txHash,

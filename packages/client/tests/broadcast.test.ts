@@ -59,7 +59,7 @@ describe("broadcast response and finality behavior", () => {
     const client = new XianClient({ rpcUrl: "http://node/", fetchFn: fetchFn as typeof fetch });
 
     await expect(client.broadcastTx(deployment)).resolves.toMatchObject({
-      accepted: true, txHash: prepared.txHash
+      admission: "accepted", txHash: prepared.txHash
     });
     const [input, init] = fetchFn.mock.calls[0]!;
     expect(new URL(input).pathname).toBe("/");
@@ -88,7 +88,7 @@ describe("broadcast response and finality behavior", () => {
     const { client } = clientFor(data);
     const wait = vi.spyOn(client, "waitForTx");
     await expect(client.broadcastTx(tx, { mode: "async", waitForTx: true })).resolves.toEqual({
-      submitted: false, accepted: null, admission: "unknown", finalized: false, txHash: "hash", message,
+      submitted: false, admission: "unknown", finalized: false, txHash: "hash", message,
       mode: "async", nonce: 7, chiSupplied: 100, response: data
     });
     expect(wait).not.toHaveBeenCalled();
@@ -96,19 +96,19 @@ describe("broadcast response and finality behavior", () => {
 
   it.each([
     [{ code: 0 }, true, "accepted", undefined],
-    [{ code: 1 }, false, "rejected", "CheckTx failed"],
-    [{ code: 0xffff_ffff }, false, "rejected", "CheckTx failed"],
-    [{ code: "0" }, false, "unknown", "CheckTx failed"],
-    [{ code: true }, false, "unknown", "CheckTx failed"],
-    [{ code: 1.5 }, false, "unknown", "CheckTx failed"],
-    [{ code: -1 }, false, "unknown", "CheckTx failed"],
-    [{ code: 0x1_0000_0000 }, false, "unknown", "CheckTx failed"],
-    [{}, false, "unknown", "CheckTx failed"],
-    [{ code: 1, codespace: "mempool" }, false, "unknown", "CheckTx failed"]
-  ])("reports observed CheckTx admission for %j", async (result, accepted, admission, message) => {
+    [{ code: 1 }, true, "rejected", "CheckTx failed"],
+    [{ code: 0xffff_ffff }, true, "rejected", "CheckTx failed"],
+    [{ code: "0" }, true, "unknown", "CheckTx outcome unavailable"],
+    [{ code: true }, true, "unknown", "CheckTx outcome unavailable"],
+    [{ code: 1.5 }, true, "unknown", "CheckTx outcome unavailable"],
+    [{ code: -1 }, true, "unknown", "CheckTx outcome unavailable"],
+    [{ code: 0x1_0000_0000 }, true, "unknown", "CheckTx outcome unavailable"],
+    [{}, true, "unknown", "CheckTx outcome unavailable"],
+    [{ code: 1, codespace: "mempool" }, false, "unknown", undefined]
+  ])("reports observed CheckTx admission for %j", async (result, submitted, admission, message) => {
     const { client } = clientFor({ result: { ...result, hash: "hash" } });
     await expect(client.broadcastTx(tx)).resolves.toMatchObject({
-      accepted, admission, message, finalized: false
+      submitted, admission, message, finalized: false
     });
   });
 
@@ -118,25 +118,28 @@ describe("broadcast response and finality behavior", () => {
   });
 
   it.each([
-    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: "5" }, true, true, undefined],
-    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: 5 }, true, true, undefined],
-    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: 0 }, true, false, "transaction was not finalized"],
-    [{ check_tx: { code: 0 }, tx_result: { code: 0 } }, true, false, "transaction was not finalized"],
-    [{ check_tx: { code: 0 }, tx_result: { code: 9, log: "execution failed" }, height: "5" }, true, true, "execution failed"],
-    [{ check_tx: { code: 0 }, tx_result: { code: 0, log: "delivery" }, height: "0" }, true, false, "delivery"],
-    [{ check_tx: { code: 7, log: "admission failed" }, tx_result: { code: 0 }, height: "5" }, false, false, "admission failed"],
-    [{ check_tx: { code: "0" }, tx_result: { code: 0 }, height: "5" }, false, false, "CheckTx failed"],
-    [{ check_tx: { code: 7, log: "" } }, false, false, ""],
-    [{ check_tx: { code: 0 }, tx_result: { code: 7, log: "" }, height: "5" }, true, true, ""],
-    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: "invalid" }, true, false, "transaction was not finalized"],
-    [{ check_tx: { code: 0 }, tx_result: { code: "0" }, height: "5" }, true, false, "transaction was not finalized"],
-    [{}, false, false, "CheckTx failed"]
-  ])("preserves commit response outcome: %j", async (result, accepted, finalized, message) => {
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: "5" }, "accepted", true, undefined],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: 5 }, "accepted", true, undefined],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: 0 }, "accepted", false, "transaction was not finalized"],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 } }, "accepted", false, "transaction was not finalized"],
+    [{ check_tx: { code: 0 }, tx_result: { code: 9, log: "execution failed" }, height: "5" }, "accepted", true, "execution failed"],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0, log: "delivery" }, height: "0" }, "accepted", false, "delivery"],
+    [{ check_tx: { code: 7, log: "admission failed" }, tx_result: { code: 0 }, height: "5" }, "rejected", true, undefined],
+    [{ check_tx: { code: "0" }, tx_result: { code: 0 }, height: "5" }, "unknown", true, undefined],
+    [{ check_tx: 7, tx_result: { code: 0 }, height: "5" }, "unknown", true, undefined],
+    [{ tx_result: { code: 3, log: "execution failed" }, height: "5" }, "unknown", true, "execution failed"],
+    [{ check_tx: { code: 7, log: "" } }, "rejected", false, ""],
+    [{ check_tx: { code: 0 }, tx_result: { code: 7, log: "" }, height: "5" }, "accepted", true, ""],
+    [{ check_tx: { code: 0 }, tx_result: { code: 0 }, height: "invalid" }, "accepted", false, "transaction was not finalized"],
+    [{ check_tx: { code: 0 }, tx_result: { code: "0" }, height: "5" }, "accepted", false, "transaction was not finalized"],
+    [{ check_tx: {}, tx_result: 7, height: "5" }, "unknown", false, "CheckTx outcome unavailable"],
+    [{}, "unknown", false, "CheckTx outcome unavailable"]
+  ])("preserves commit response outcome: %j", async (result, admission, finalized, message) => {
     const data = { result: { hash: "hash", ...result } };
     const { client } = clientFor(data);
     const wait = vi.spyOn(client, "waitForTx");
     const submission = await client.broadcastTx(tx, { mode: "commit", waitForTx: true });
-    expect(submission).toMatchObject({ accepted, finalized, message, response: data });
+    expect(submission).toMatchObject({ admission, finalized, message, response: data });
     if (finalized) {
       expect(submission.receipt).toMatchObject({ success: message === undefined, txHash: "hash", transaction: tx });
     } else {
@@ -157,7 +160,7 @@ describe("broadcast response and finality behavior", () => {
     signed.payload.nonce = 99;
     signed.payload.kwargs.amount = "9";
     const submission = await pending;
-    expect(submission).toMatchObject({ accepted: true, admission: "accepted", finalized: true, nonce: 7, receipt: {
+    expect(submission).toMatchObject({ admission: "accepted", finalized: true, nonce: 7, receipt: {
       success: false, execution, transaction: tx
     } });
     expect(fetchFn).toHaveBeenCalledTimes(1);
@@ -168,7 +171,6 @@ describe("broadcast response and finality behavior", () => {
     const wait = vi.spyOn(client, "waitForTx").mockResolvedValue(failedReceipt);
     const options = { mode, waitForTx: true, timeoutMs: 123, pollIntervalMs: 4 };
     const submission = await client.broadcastTx(tx, options);
-    expect(submission.accepted).toBe(mode === "async" ? null : true);
     expect(submission.admission).toBe(mode === "async" ? "unknown" : "accepted");
     expect(submission.finalized).toBe(true);
     expect(submission.receipt).toBe(failedReceipt);
@@ -176,7 +178,7 @@ describe("broadcast response and finality behavior", () => {
   });
 
   it.each([
-    ["async", true, undefined, 0], ["checktx", true, "hash", 7],
+    ["checktx", true, "hash", 7],
     ["async", false, "hash", 0], ["checktx", false, "hash", 0]
   ] as const)("does not poll without eligible admission/hash/wait: %s %s %s %s", async (mode, waitForTx, hash, code) => {
     const { client } = clientFor({ result: { hash, code } });
@@ -186,10 +188,22 @@ describe("broadcast response and finality behavior", () => {
     expect(wait).not.toHaveBeenCalled();
   });
 
+  it.each([undefined, 123, ""])("polls by the local hash without a usable hash reply %s", async (hash) => {
+    const { client } = clientFor({ result: { hash } });
+    const localHash = prepareTransaction(tx).txHash;
+    const receipt = { success: true, txHash: localHash, response: {} };
+    const wait = vi.spyOn(client, "waitForTx").mockResolvedValue(receipt);
+
+    await expect(client.broadcastTx(tx, { waitForTx: true })).resolves.toMatchObject({
+      submitted: true, admission: "unknown", finalized: true, txHash: localHash, receipt
+    });
+    expect(wait).toHaveBeenCalledWith(localHash, { waitForTx: true });
+  });
+
   it("does not infer admission from an async response code", async () => {
     const { client } = clientFor({ result: { hash: "hash", code: 9, log: "ignored" } });
     expect(await client.broadcastTx(tx, { mode: "async" })).toMatchObject({
-      submitted: true, accepted: null, admission: "unknown", finalized: false, message: undefined
+      submitted: true, admission: "unknown", finalized: false, message: undefined
     });
   });
 
@@ -217,7 +231,7 @@ describe("broadcast response and finality behavior", () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
-  it.each([{ result: 7 }, { result: 0 }, { result: { check_tx: 0 } }, { result: { check_tx: 7 } }, { result: { tx_result: 7 } }])(
+  it.each([{ result: 7 }, { result: 0 }])(
     "preserves malformed response errors: %j", async (data) => {
       const { client } = clientFor(data);
       await expect(client.broadcastTx(tx, { mode: "commit" })).rejects.toBeInstanceOf(TransportError);
@@ -237,7 +251,7 @@ describe("broadcast response and finality behavior", () => {
       const wait = vi.spyOn(client, "waitForTx");
       const submission = await client.broadcastTx(tx, { mode });
       expect(submission).toMatchObject({
-        submitted: true, accepted: null, admission: "unknown", finalized: false, txHash: localHash
+        submitted: true, admission: "unknown", finalized: false, txHash: localHash
       });
       expect(String(submission.message)).toMatch(/already exists/);
       expect(wait).not.toHaveBeenCalled();
@@ -249,7 +263,7 @@ describe("broadcast response and finality behavior", () => {
       const wait = vi.spyOn(client, "waitForTx").mockResolvedValue(receipt);
       const options = { mode, waitForTx: true, timeoutMs: 50, pollIntervalMs: 1 };
       await expect(client.broadcastTx(tx, options)).resolves.toMatchObject({
-        submitted: true, accepted: true, admission: "unknown", finalized: true, txHash: localHash, receipt
+        submitted: true, admission: "unknown", finalized: true, txHash: localHash, receipt
       });
       expect(wait).toHaveBeenCalledWith(localHash, options);
     });

@@ -37,7 +37,7 @@ function harness() {
         : (records.get(keys![0]) ?? null),
     broadcastTx: vi.fn(async () => ({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: false,
       response: {},
     })),

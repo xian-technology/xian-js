@@ -39,11 +39,11 @@ function transaction(
 
 function submission(
   nonce: number | bigint,
-  accepted: boolean | null = true
+  admission: TransactionSubmission["admission"] = "accepted"
 ): TransactionSubmission {
   return {
     submitted: true,
-    accepted,
+    admission,
     finalized: false,
     txHash: `hash-${String(nonce)}`,
     mode: "checktx",
@@ -131,13 +131,13 @@ describe("InMemoryXianProvider automatic nonce reservations", () => {
     const client = clientFor({ networkNonce: () => networkNonce, observed,
       onBroadcast: vi.fn(async (tx) => {
         observed.push(tx.payload.nonce);
-        return { ...submission(tx.payload.nonce, null), mode: "async" };
+        return { ...submission(tx.payload.nonce, "unknown"), mode: "async" };
       })
     });
     const provider = new InMemoryXianProvider({ signer: signer(address), client });
     await provider.request({ method: "xian_connect" });
 
-    await expect(sendCall(provider, "bob", "async")).resolves.toMatchObject({ accepted: null, finalized: false, nonce: 7 });
+    await expect(sendCall(provider, "bob", "async")).resolves.toMatchObject({ admission: "unknown", finalized: false, nonce: 7 });
     await expect(sendCall(provider)).rejects.toBeInstanceOf(ProviderNonceReservationError);
     expect(observed).toEqual([7]);
 
@@ -153,8 +153,7 @@ describe("InMemoryXianProvider automatic nonce reservations", () => {
       onBroadcast: vi.fn(async (tx) => {
         observed.push(tx.payload.nonce);
         return {
-          ...submission(tx.payload.nonce, null),
-          admission: "unknown",
+          ...submission(tx.payload.nonce, "unknown"),
           finalized: true,
           mode: "async",
           receipt: { success: false }
@@ -222,7 +221,7 @@ describe("InMemoryXianProvider automatic nonce reservations", () => {
     let networkReads = 0;
     const onBroadcast = vi.fn(async (tx) => {
       observed.push(tx.payload.nonce);
-      return submission(tx.payload.nonce, observed.length === 1 ? false : true);
+      return submission(tx.payload.nonce, observed.length === 1 ? "rejected" : "accepted");
     });
     const client = clientFor({
       networkNonce: () => 7,
@@ -235,8 +234,8 @@ describe("InMemoryXianProvider automatic nonce reservations", () => {
     const provider = new InMemoryXianProvider({ signer: signer(address), client });
     await provider.request({ method: "xian_connect" });
 
-    await expect(sendCall(provider)).resolves.toMatchObject({ accepted: false, nonce: 7 });
-    await expect(sendCall(provider)).resolves.toMatchObject({ accepted: true, nonce: 7 });
+    await expect(sendCall(provider)).resolves.toMatchObject({ admission: "rejected", nonce: 7 });
+    await expect(sendCall(provider)).resolves.toMatchObject({ admission: "accepted", nonce: 7 });
 
     expect(observed).toEqual([7, 7]);
     expect(networkReads).toBe(2);

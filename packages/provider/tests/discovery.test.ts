@@ -37,7 +37,7 @@ function createClient(): XianProviderClient {
     })),
     broadcastTx: vi.fn(async () => ({
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: false,
       txHash: "ABC123",
       mode: "checktx",
@@ -198,7 +198,7 @@ describe("@xian-tech/provider injected discovery", () => {
       )
     ).resolves.toMatchObject({
       txHash: "ABC123",
-      accepted: true
+      admission: "accepted"
     });
 
     const providerSigner = wallet?.asSigner();

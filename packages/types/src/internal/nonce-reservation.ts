@@ -1,4 +1,4 @@
-import type { XianNumber } from "../index.js";
+import type { TransactionAdmission, XianNumber } from "../index.js";
 
 export interface NonceScope {
   chainId: string;
@@ -12,7 +12,7 @@ export interface NonceReservation {
 
 export interface NonceSubmission {
   submitted: boolean;
-  accepted: boolean | null;
+  admission: TransactionAdmission;
   finalized: boolean;
 }
 
@@ -111,14 +111,15 @@ export class NonceReservationManager {
     reservation: NonceReservation,
     submission: NonceSubmission
   ): Promise<void> {
-    if (!submission.submitted || submission.accepted === false) {
+    if (submission.finalized) return;
+    if (!submission.submitted || submission.admission === "rejected") {
       await this.withState(reservation.scope, (state) => {
-        if (state.next !== undefined && !submission.finalized) {
+        if (state.next !== undefined) {
           state.next = toBigInt(reservation.nonce, this.errors);
         }
         state.refreshRequired = true;
       });
-    } else if (submission.accepted == null && !submission.finalized) {
+    } else if (submission.admission === "unknown") {
       await this.quarantine(reservation);
     }
   }

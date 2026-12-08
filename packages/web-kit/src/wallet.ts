@@ -16,10 +16,9 @@ import {
 export type WalletInfo = XianWalletInfo;
 export type CallIntent = XianTransactionIntent;
 
-export interface SendCallResult extends Partial<TransactionSubmission> {
-  error?: unknown;
-  [key: string]: unknown;
-}
+export type SendCallResult = Pick<
+  TransactionSubmission, "submitted" | "admission" | "finalized" | "txHash" | "message" | "receipt"
+>;
 
 export interface SendCallOptions {
   mode?: BroadcastMode;
@@ -149,7 +148,7 @@ export async function sendCall(
     waitForTx: options?.waitForTx ?? true,
     timeoutMs: options?.timeoutMs ?? 30_000,
     pollIntervalMs: options?.pollIntervalMs
-  }) as Promise<SendCallResult>;
+  });
 }
 
 /**
@@ -166,26 +165,22 @@ export function txFailureText(message: string): string {
   return /out of chi/i.test(message) ? OUT_OF_CHI_MESSAGE : message;
 }
 
-// A call that stopped before execution, checked in this order: the node's
-// message when it sent one, else the default text.
-const UNSETTLED_DEFAULTS: readonly (readonly ["accepted" | "submitted" | "finalized", string])[] = [
-  ["accepted", "Transaction was rejected by the node"],
-  ["submitted", "Transaction was not submitted"],
-  ["finalized", "Transaction was not finalized before the timeout"]
-];
+function incompleteCallMessage(result: SendCallResult): string {
+  if (result.finalized) return "Transaction execution receipt was unavailable";
+  if (result.admission === "rejected") return "Transaction was rejected by the node";
+  if (result.submitted === false) return "Transaction was not submitted";
+  return "Transaction was not finalized before the timeout";
+}
 
 export function sendCallFailureMessage(result: SendCallResult): string | null {
-  if (result.receipt?.success === false) {
-    return txFailureText(String(result.receipt.message ?? result.message ?? "Transaction failed"));
+  if (result.finalized && result.receipt) {
+    if (result.receipt.success) return null;
+    const message = String(result.receipt.message ?? "").trim() ||
+      String(result.message ?? "").trim() || "Transaction failed";
+    return txFailureText(message);
   }
-  const unsettled = UNSETTLED_DEFAULTS.find(([field]) => result[field] === false);
-  if (unsettled) {
-    return typeof result.message === "string" ? result.message : unsettled[1];
-  }
-  if (typeof result.error === "string" && result.error.trim()) {
-    return result.error;
-  }
-  return null;
+  if (typeof result.message === "string" && result.message.trim()) return result.message;
+  return incompleteCallMessage(result);
 }
 
 export function assertSendCallSucceeded(result: SendCallResult): void {

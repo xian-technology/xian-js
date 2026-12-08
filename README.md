@@ -199,8 +199,8 @@ console.log(submission.txHash, submission.admission, submission.finalized);
 
 `admission` reports the observed CheckTx response as `"accepted"`,
 `"rejected"`, or `"unknown"`. Async acknowledgments, duplicate notices,
-and RPC refusals leave admission unknown. `accepted` keeps its legacy
-submission semantics for existing callers.
+and RPC refusals leave admission unknown. A refusal before CheckTx sets
+`submitted: false`. A CheckTx rejection sets `admission: "rejected"`.
 
 `finalized` indicates inclusion in a committed block, including failed execution.
 Read `receipt.success` for the execution outcome. The client gets the receipt
@@ -247,10 +247,9 @@ nonce. Read the original transaction's receipt to confirm its outcome.
 An async broadcast acknowledgment also blocks further automatic sends until
 admission or finalization is established, because it has no CheckTx result.
 A "tx already exists in cache/mempool" response in any mode is reported as
-`submitted: true, accepted: null, admission: "unknown"` under the local transaction hash and is
-quarantined the same way: the node holds those bytes, but that proves neither
-admission nor execution. With `waitForTx`, a receipt for the hash sets
-`finalized` and the legacy `accepted` field. The observed admission stays unknown.
+`submitted: true, admission: "unknown"`. It uses the local transaction hash
+when the RPC omits a usable hash. With `waitForTx`, a receipt for that hash
+sets `finalized` and reports execution while admission stays unknown.
 `NonceReservationError` identifies that state. After independently reconciling
 the transaction, a caller can deliberately clear it with:
 

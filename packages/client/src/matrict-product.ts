@@ -857,25 +857,26 @@ export function privateHistoryOptions(pin: PrivateNodePin) {
 }
 
 export function privatePaymentReceipt(result: {
-  accepted: boolean | null;
+  admission: TransactionSubmission["admission"];
   submitted: boolean;
   finalized: boolean;
   txHash?: string;
   receipt?: { success: boolean; message?: unknown };
   message?: unknown;
 }): PrivatePaymentReceipt {
-  if (result.receipt?.success === false && result.txHash)
-    return { hash: result.txHash, finalized: true, failed: true };
-  if (!result.submitted || result.accepted === false || !result.txHash)
+  if (result.finalized && result.receipt && result.txHash)
+    return {
+      hash: result.txHash,
+      finalized: true,
+      ...(!result.receipt.success ? { failed: true } : {}),
+    };
+  if (!result.submitted || result.admission === "rejected" || !result.txHash)
     throw Error(
       typeof result.message === "string"
         ? result.message
         : "Private XIAN transaction rejected",
     );
-  return {
-    hash: result.txHash,
-    finalized: result.finalized && result.receipt?.success === true,
-  };
+  return { hash: result.txHash, finalized: false };
 }
 
 /** Check the exact transaction on the trusted node, then replay identical bytes only if it is absent. */

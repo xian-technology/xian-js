@@ -127,7 +127,7 @@ describe("@xian-tech/provider", () => {
 
     const submission = {
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: false,
       txHash: "ABC123",
       mode: "checktx" as const,
@@ -241,7 +241,7 @@ describe("@xian-tech/provider", () => {
     };
     const submission = {
       submitted: true,
-      accepted: true,
+      admission: "accepted",
       finalized: false,
       txHash: "PREPARED123",
       mode: "checktx" as const,
