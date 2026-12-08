@@ -1,5 +1,7 @@
 export type BroadcastMode = "async" | "checktx" | "commit";
 
+export type TransactionAdmission = "accepted" | "rejected" | "unknown";
+
 export type XianNumber = number | bigint;
 
 export interface XianSigner {
@@ -31,6 +33,15 @@ export interface XianSignedTransaction {
         auth: { scheme: string; signature: string; active_proof?: string; recovery_proof?: string };
         signature?: never;
       };
+}
+
+export interface TransactionReceipt {
+  success: boolean;
+  txHash?: string;
+  message?: unknown;
+  response: Record<string, unknown>;
+  transaction?: XianSignedTransaction;
+  execution?: unknown;
 }
 
 export {

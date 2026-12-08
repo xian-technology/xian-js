@@ -3,6 +3,7 @@ export {
   InMemoryXianProvider,
   type InMemoryXianProviderOptions,
   type BroadcastMode,
+  type TransactionAdmission,
   type TransactionSubmission,
   type XianNumber,
   type XianProvider,

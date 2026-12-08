@@ -194,8 +194,13 @@ const submission = await client.token("currency").transfer({
   waitForTx: true,
 });
 
-console.log(submission.txHash, submission.accepted, submission.finalized);
+console.log(submission.txHash, submission.admission, submission.finalized);
 ```
+
+`admission` reports the observed CheckTx response as `"accepted"`,
+`"rejected"`, or `"unknown"`. Async acknowledgments, duplicate notices,
+and RPC refusals leave admission unknown. `accepted` keeps its legacy
+submission semantics for existing callers.
 
 `finalized` indicates inclusion in a committed block, including failed execution.
 Read `receipt.success` for the execution outcome. The client gets the receipt
@@ -242,10 +247,10 @@ nonce. Read the original transaction's receipt to confirm its outcome.
 An async broadcast acknowledgment also blocks further automatic sends until
 admission or finalization is established, because it has no CheckTx result.
 A "tx already exists in cache/mempool" response in any mode is reported as
-`submitted: true, accepted: null` under the local transaction hash and is
+`submitted: true, accepted: null, admission: "unknown"` under the local transaction hash and is
 quarantined the same way: the node holds those bytes, but that proves neither
-admission nor execution. With `waitForTx`, a receipt for the hash marks it
-accepted and finalized. The Python SDK reports duplicates identically.
+admission nor execution. With `waitForTx`, a receipt for the hash sets
+`finalized` and the legacy `accepted` field. The observed admission stays unknown.
 `NonceReservationError` identifies that state. After independently reconciling
 the transaction, a caller can deliberately clear it with:
 

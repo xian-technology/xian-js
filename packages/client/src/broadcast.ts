@@ -1,5 +1,5 @@
 import { asRecord, readErrorMessage } from "./rpc-response.js";
-import type { BroadcastMode, TransactionSubmission } from "./types.js";
+import type { BroadcastMode, TransactionAdmission, TransactionSubmission } from "./types.js";
 
 export const BROADCAST_ENDPOINTS: Record<BroadcastMode, string> = {
   async: "broadcast_tx_async",
@@ -12,14 +12,14 @@ function isCommittedHeight(height: unknown): boolean {
 }
 
 function commitOutcome(response: Record<string, unknown>) {
-  const admission = checkTxOutcome(asRecord(response.check_tx ?? {}));
+  const checkTx = checkTxOutcome(asRecord(response.check_tx ?? {}));
   const txResult = asRecord(response.tx_result ?? {});
-  if (!admission.accepted) {
-    return { ...admission, finalized: false };
+  if (!checkTx.accepted) {
+    return { ...checkTx, finalized: false };
   }
   const finalized = isCommittedHeight(response.height) && Number.isInteger(txResult.code);
   return {
-    accepted: true,
+    ...checkTx,
     finalized,
     message: finalized ? undefined : txResult.log ?? "transaction was not finalized"
   };
@@ -57,6 +57,7 @@ export function parseBroadcastResponse(
   const submission: TransactionSubmission = {
     submitted: !("error" in data),
     accepted: null,
+    admission: "unknown",
     finalized: false,
     txHash,
     message: rpcErrorMessage(data),
@@ -78,7 +79,23 @@ export function parseBroadcastResponse(
   return submission;
 }
 
-function checkTxOutcome(response: Record<string, unknown>): Pick<TransactionSubmission, "accepted" | "message"> {
-  const accepted = response.code === 0;
-  return { accepted, message: accepted ? undefined : response.log ?? "CheckTx failed" };
+function checkTxOutcome(
+  response: Record<string, unknown>
+): Pick<TransactionSubmission, "accepted" | "admission" | "message"> {
+  const { code, codespace, log } = response;
+  const accepted = code === 0;
+  return {
+    accepted,
+    admission: observedAdmission(code, codespace),
+    message: accepted ? undefined : log ?? "CheckTx failed"
+  };
+}
+
+function observedAdmission(code: unknown, codespace: unknown): TransactionAdmission {
+  // The Malachite node wraps its own mempool refusals in a CheckTx-shaped result.
+  if (codespace === "mempool" || typeof code !== "number" ||
+      !Number.isInteger(code) || code < 0 || code > 0xffff_ffff) {
+    return "unknown";
+  }
+  return code === 0 ? "accepted" : "rejected";
 }

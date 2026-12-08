@@ -152,13 +152,21 @@ describe("InMemoryXianProvider automatic nonce reservations", () => {
     const client = clientFor({ networkNonce: () => 7, observed,
       onBroadcast: vi.fn(async (tx) => {
         observed.push(tx.payload.nonce);
-        return { ...submission(tx.payload.nonce, null), finalized: true, mode: "async" };
+        return {
+          ...submission(tx.payload.nonce, null),
+          admission: "unknown",
+          finalized: true,
+          mode: "async",
+          receipt: { success: false }
+        };
       })
     });
     const provider = new InMemoryXianProvider({ signer: signer(address), client });
     await provider.request({ method: "xian_connect" });
 
-    await expect(sendCall(provider, "bob", "async")).resolves.toMatchObject({ finalized: true, nonce: 7 });
+    await expect(sendCall(provider, "bob", "async")).resolves.toMatchObject({
+      admission: "unknown", finalized: true, nonce: 7, receipt: { success: false }
+    });
     await expect(sendCall(provider)).resolves.toMatchObject({ nonce: 8 });
     expect(observed).toEqual([7, 8]);
   });

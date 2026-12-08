@@ -88,18 +88,28 @@ describe("broadcast response and finality behavior", () => {
     const { client } = clientFor(data);
     const wait = vi.spyOn(client, "waitForTx");
     await expect(client.broadcastTx(tx, { mode: "async", waitForTx: true })).resolves.toEqual({
-      submitted: false, accepted: null, finalized: false, txHash: "hash", message,
+      submitted: false, accepted: null, admission: "unknown", finalized: false, txHash: "hash", message,
       mode: "async", nonce: 7, chiSupplied: 100, response: data
     });
     expect(wait).not.toHaveBeenCalled();
   });
 
   it.each([
-    [0, true, undefined], [1, false, "CheckTx failed"], ["0", false, "CheckTx failed"],
-    [undefined, false, "CheckTx failed"]
-  ])("requires numeric CheckTx code zero: %s", async (code, accepted, message) => {
-    const { client } = clientFor({ result: { code, hash: "hash" } });
-    await expect(client.broadcastTx(tx)).resolves.toMatchObject({ accepted, message, finalized: false });
+    [{ code: 0 }, true, "accepted", undefined],
+    [{ code: 1 }, false, "rejected", "CheckTx failed"],
+    [{ code: 0xffff_ffff }, false, "rejected", "CheckTx failed"],
+    [{ code: "0" }, false, "unknown", "CheckTx failed"],
+    [{ code: true }, false, "unknown", "CheckTx failed"],
+    [{ code: 1.5 }, false, "unknown", "CheckTx failed"],
+    [{ code: -1 }, false, "unknown", "CheckTx failed"],
+    [{ code: 0x1_0000_0000 }, false, "unknown", "CheckTx failed"],
+    [{}, false, "unknown", "CheckTx failed"],
+    [{ code: 1, codespace: "mempool" }, false, "unknown", "CheckTx failed"]
+  ])("reports observed CheckTx admission for %j", async (result, accepted, admission, message) => {
+    const { client } = clientFor({ result: { ...result, hash: "hash" } });
+    await expect(client.broadcastTx(tx)).resolves.toMatchObject({
+      accepted, admission, message, finalized: false
+    });
   });
 
   it.each(["", { reason: "nonce" }])("preserves CheckTx rejection log %j", async (log) => {
@@ -147,7 +157,7 @@ describe("broadcast response and finality behavior", () => {
     signed.payload.nonce = 99;
     signed.payload.kwargs.amount = "9";
     const submission = await pending;
-    expect(submission).toMatchObject({ accepted: true, finalized: true, nonce: 7, receipt: {
+    expect(submission).toMatchObject({ accepted: true, admission: "accepted", finalized: true, nonce: 7, receipt: {
       success: false, execution, transaction: tx
     } });
     expect(fetchFn).toHaveBeenCalledTimes(1);
@@ -159,6 +169,7 @@ describe("broadcast response and finality behavior", () => {
     const options = { mode, waitForTx: true, timeoutMs: 123, pollIntervalMs: 4 };
     const submission = await client.broadcastTx(tx, options);
     expect(submission.accepted).toBe(mode === "async" ? null : true);
+    expect(submission.admission).toBe(mode === "async" ? "unknown" : "accepted");
     expect(submission.finalized).toBe(true);
     expect(submission.receipt).toBe(failedReceipt);
     expect(wait).toHaveBeenCalledWith("hash", options);
@@ -178,7 +189,7 @@ describe("broadcast response and finality behavior", () => {
   it("does not infer admission from an async response code", async () => {
     const { client } = clientFor({ result: { hash: "hash", code: 9, log: "ignored" } });
     expect(await client.broadcastTx(tx, { mode: "async" })).toMatchObject({
-      submitted: true, accepted: null, finalized: false, message: undefined
+      submitted: true, accepted: null, admission: "unknown", finalized: false, message: undefined
     });
   });
 
@@ -225,7 +236,9 @@ describe("broadcast response and finality behavior", () => {
       const { client } = clientFor(data);
       const wait = vi.spyOn(client, "waitForTx");
       const submission = await client.broadcastTx(tx, { mode });
-      expect(submission).toMatchObject({ submitted: true, accepted: null, finalized: false, txHash: localHash });
+      expect(submission).toMatchObject({
+        submitted: true, accepted: null, admission: "unknown", finalized: false, txHash: localHash
+      });
       expect(String(submission.message)).toMatch(/already exists/);
       expect(wait).not.toHaveBeenCalled();
     });
@@ -236,7 +249,7 @@ describe("broadcast response and finality behavior", () => {
       const wait = vi.spyOn(client, "waitForTx").mockResolvedValue(receipt);
       const options = { mode, waitForTx: true, timeoutMs: 50, pollIntervalMs: 1 };
       await expect(client.broadcastTx(tx, options)).resolves.toMatchObject({
-        submitted: true, accepted: true, finalized: true, txHash: localHash, receipt
+        submitted: true, accepted: true, admission: "unknown", finalized: true, txHash: localHash, receipt
       });
       expect(wait).toHaveBeenCalledWith(localHash, options);
     });

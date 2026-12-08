@@ -8,6 +8,8 @@ import { NonceReservationManager } from "./nonce-reservation.js";
 import { createXianMessageSigningPayload } from "@xian-tech/types";
 import type {
   BroadcastMode,
+  TransactionAdmission,
+  TransactionReceipt,
   XianNumber,
   XianSignedTransaction,
   XianSigner,
@@ -17,6 +19,7 @@ import type {
 
 export type {
   BroadcastMode,
+  TransactionAdmission,
   XianNumber,
   XianSignedTransaction,
   XianSigner,
@@ -29,6 +32,8 @@ type Listener = (...args: unknown[]) => void;
 export interface TransactionSubmission {
   submitted: boolean;
   accepted: boolean | null;
+  /** Older wallets may omit the observed CheckTx outcome. */
+  admission?: TransactionAdmission;
   finalized: boolean;
   txHash?: string;
   message?: unknown;
@@ -36,6 +41,7 @@ export interface TransactionSubmission {
   nonce: XianNumber;
   chiSupplied: XianNumber;
   response: Record<string, unknown>;
+  receipt?: Pick<TransactionReceipt, "success" | "message" | "txHash">;
 }
 
 export interface XianWalletCapabilities {

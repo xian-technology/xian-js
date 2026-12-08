@@ -1,6 +1,8 @@
 import type { XianVmProfile } from "./numeric.js";
 import type {
   BroadcastMode,
+  TransactionAdmission,
+  TransactionReceipt,
   XianNumber,
   XianSignedTransaction,
   XianSigner,
@@ -10,6 +12,8 @@ import type {
 
 export type {
   BroadcastMode,
+  TransactionAdmission,
+  TransactionReceipt,
   XianNumber,
   XianSignedTransaction,
   XianSigner,
@@ -257,18 +261,12 @@ export interface EstimateChiResult {
   simulation: Record<string, unknown>;
 }
 
-export interface TransactionReceipt {
-  success: boolean;
-  txHash?: string;
-  message?: unknown;
-  response: Record<string, unknown>;
-  transaction?: XianSignedTransaction;
-  execution?: unknown;
-}
-
 export interface TransactionSubmission {
   submitted: boolean;
+  /** Legacy submission status. Use admission for the observed CheckTx response. */
   accepted: boolean | null;
+  /** Observed CheckTx outcome. A receipt can establish execution independently. */
+  admission: TransactionAdmission;
   /** Included in a committed block. Use receipt.success for the execution outcome. */
   finalized: boolean;
   txHash?: string;

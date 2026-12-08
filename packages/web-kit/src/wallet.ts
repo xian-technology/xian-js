@@ -17,11 +17,6 @@ export type WalletInfo = XianWalletInfo;
 export type CallIntent = XianTransactionIntent;
 
 export interface SendCallResult extends Partial<TransactionSubmission> {
-  receipt?: {
-    success: boolean;
-    message?: unknown;
-    txHash?: string;
-  };
   error?: unknown;
   [key: string]: unknown;
 }
