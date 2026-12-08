@@ -4,8 +4,10 @@ import type {
   XianBlockMessage,
   XianContractEventMessage,
   XianStateChangeMessage,
+  XianStateChangeV2Message,
   XianWatchEventFilter,
   XianWatchOptions,
+  XianWatchStateV2Options,
   XianWebSocketFactory,
   XianWebSocketLike
 } from "./types.js";
@@ -111,6 +113,9 @@ class ManagedSubscription<TMessage> implements WatchSubscription {
         }`
       );
     }
+    if (this.options.subscribeMessage && isRecord(parsed) && parsed.status === "error" && typeof parsed.message === "string") {
+      throw new TransportError(parsed.message);
+    }
     if (this.options.shouldHandle(parsed)) {
       await this.options.onMessage(parsed);
     }
@@ -137,6 +142,10 @@ function isBlockMessage(value: unknown): value is XianBlockMessage {
 
 function isStateChangeMessage(value: unknown): value is XianStateChangeMessage {
   return isRecord(value) && value.type === "state_change" && typeof value.key === "string";
+}
+
+function isStateChangeV2Message(value: unknown): value is XianStateChangeV2Message {
+  return isRecord(value) && value.type === "state_change_v2" && typeof value.key === "string" && "value" in value;
 }
 
 function isContractEventMessage(value: unknown): value is XianContractEventMessage {
@@ -199,6 +208,19 @@ export class WatchApi {
         key
       },
       shouldHandle: isStateChangeMessage,
+      onMessage: listener,
+      onError: options?.onError
+    });
+  }
+
+  stateV2(
+    key: string,
+    listener: (message: XianStateChangeV2Message) => void | Promise<void>,
+    options?: XianWatchStateV2Options
+  ): WatchSubscription {
+    return this.subscribe({
+      subscribeMessage: { action: "subscribe", type: "state_v2", key, match: options?.match ?? "exact" },
+      shouldHandle: isStateChangeV2Message,
       onMessage: listener,
       onError: options?.onError
     });

@@ -382,6 +382,36 @@ describe("@xian-tech/client", () => {
     expect(sockets[0]?.closeCalls).toBe(1);
   });
 
+  it("watches exact receipt state or a literal prefix without accepting legacy changes", async () => {
+    const sent: string[] = [];
+    const socket = new FakeSocket("ws://127.0.0.1:8080/ws", sent);
+    const client = new XianClient({
+      rpcUrl: "http://127.0.0.1:26657",
+      dashboardUrl: "http://127.0.0.1:8080",
+      webSocketFactory: () => socket
+    });
+    const listener = vi.fn();
+    const onError = vi.fn();
+    const watch = client.watch.stateV2("con_token.rows:[item]", listener, { match: "prefix", onError });
+    socket.open();
+    expect(sent.map((message) => JSON.parse(message))).toEqual([
+      { action: "subscribe", type: "state_v2", key: "con_token.rows:[item]", match: "prefix" }
+    ]);
+    const change = {
+      type: "state_change_v2", key: "con_token.rows:[item]:a_b", value: { __big_int__: "9007199254740993" }
+    };
+    await socket.message(JSON.stringify({ ...change, type: "state_change" }));
+    await socket.message(JSON.stringify({ type: change.type, key: change.key }));
+    await socket.message(JSON.stringify({ ...change, key: 1 }));
+    await socket.message("null");
+    await socket.message(JSON.stringify(change));
+    await socket.message(JSON.stringify({ status: "error", message: "unknown type: state_v2" }));
+    expect(listener.mock.calls).toEqual([[change]]);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "unknown type: state_v2" }));
+    await watch.unsubscribe();
+  });
+
   it("does not deliver a pending message after watch unsubscribe", async () => {
     const socket = new FakeSocket("ws://127.0.0.1:8080/ws", []);
     const client = new XianClient({

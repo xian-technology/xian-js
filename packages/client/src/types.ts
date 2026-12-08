@@ -329,6 +329,13 @@ export interface XianStateChangeMessage {
   value: unknown;
 }
 
+export interface XianStateChangeV2Message {
+  type: "state_change_v2";
+  key: string;
+  /** JSON value as represented in the execution receipt, including numeric wrappers. */
+  value: unknown;
+}
+
 export interface XianContractEventMessage {
   type: "contract_event";
   contract: string;
@@ -345,4 +352,8 @@ export interface XianWatchEventFilter {
 
 export interface XianWatchOptions {
   onError?(error: Error): void;
+}
+
+export interface XianWatchStateV2Options extends XianWatchOptions {
+  match?: "exact" | "prefix";
 }
