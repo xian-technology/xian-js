@@ -1,4 +1,4 @@
-import { asRecord, readErrorMessage } from "./rpc-response.js";
+import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
 import { TransportError } from "./errors.js";
 import type { BroadcastMode, TransactionAdmission, TransactionSubmission } from "./types.js";
 
@@ -7,10 +7,6 @@ export const BROADCAST_ENDPOINTS: Record<BroadcastMode, string> = {
   checktx: "broadcast_tx_sync",
   commit: "broadcast_tx_commit"
 };
-
-function isCommittedHeight(height: unknown): boolean {
-  return (typeof height === "string" || typeof height === "number") && /^\d*[1-9]\d*$/.test(String(height));
-}
 
 function commitOutcome(response: Record<string, unknown>) {
   const checkTx = checkTxOutcome(rpcFields(response.check_tx));
@@ -25,10 +21,6 @@ function commitOutcome(response: Record<string, unknown>) {
 }
 
 const DUPLICATE_TX = /tx already exists in (?:cache|mempool)/i;
-
-function rpcFields(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? asRecord(value) : {};
-}
 
 /** The node's duplicate-transaction message from any broadcast mode, if present. */
 export function duplicateTxMessage(data: Record<string, unknown>): string | undefined {
@@ -103,8 +95,4 @@ function observedAdmission(code: unknown, codespace: unknown): [boolean, Transac
   // The Malachite node wraps its own mempool refusals in a CheckTx-shaped result.
   if (codespace === "mempool") return [code === 0, "unknown"];
   return [true, code === 0 ? "accepted" : "rejected"];
-}
-
-function isResultCode(code: unknown): code is number {
-  return typeof code === "number" && Number.isInteger(code) && code >= 0 && code <= 0xffff_ffff;
 }

@@ -1,7 +1,7 @@
 import { fetchResponse, readJsonResponse, readRpcErrorAnswer, withRequestDeadline } from "./transport.js";
 import { BROADCAST_ENDPOINTS, duplicateTxMessage, parseBroadcastResponse } from "./broadcast.js";
 import { BlockReceiptLookup } from "./block-receipt.js";
-import { asRecord, readErrorMessage } from "./rpc-response.js";
+import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
 import { DEFAULT_VM_PROFILE, fixed, fixedValueText, parseInteger, type XianVmProfile } from "./numeric.js";
 import { decodeSubmittedTransaction, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 import {
@@ -340,10 +340,6 @@ function requireExecuted(simulation: Record<string, unknown>): Record<string, un
   return simulation;
 }
 
-function isPendingLookupReceipt(receipt: TransactionReceipt): boolean {
-  return !receipt.success && receipt.txHash == null && receipt.transaction == null;
-}
-
 function validatePayload(payload: XianTxPayload, profile: XianVmProfile): void {
   const keys = Object.keys(payload).sort();
   const expected = ["chain_id", "chi_supplied", "contract", "function", "kwargs", "nonce", "sender"];
@@ -576,6 +572,11 @@ export class XianClient {
 
   private async readTx(txHash: string, timeoutMs?: number): Promise<TransactionReceipt> {
     const data = await this.readRpc("/tx?hash=0x" + txHash, timeoutMs);
+    const { hash, height, tx_result } = rpcFields(data.result);
+    if (typeof hash !== "string" || hash.toUpperCase() !== txHash.toUpperCase() ||
+        !isCommittedHeight(height) || !isResultCode(rpcFields(tx_result).code)) {
+      throw new RpcError("Invalid indexed transaction receipt", { txHash, response: data });
+    }
     return this.normalizeTxLookup(data);
   }
 
@@ -1123,8 +1124,7 @@ export class XianClient {
 
     while (Date.now() < deadline) {
       try {
-        const receipt = await this.readTxWithFallback(txHash, budget(), blocks);
-        if (receipt !== undefined) return receipt;
+        return await this.readTxWithFallback(txHash, budget(), blocks);
       } catch (error) {
         lastError = error;
       }
@@ -1138,10 +1138,9 @@ export class XianClient {
 
   private async readTxWithFallback(
     hash: string, timeoutMs: number, blocks: BlockReceiptLookup
-  ): Promise<TransactionReceipt | undefined> {
+  ): Promise<TransactionReceipt> {
     try {
-      const receipt = await this.readTx(hash, timeoutMs);
-      return isPendingLookupReceipt(receipt) ? undefined : receipt;
+      return await this.readTx(hash, timeoutMs);
     } catch (error) {
       if (!(error instanceof RpcError || error instanceof TxNotFoundError)) throw error;
       const result = await blocks.find();

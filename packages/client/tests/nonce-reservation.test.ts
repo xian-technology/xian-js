@@ -127,7 +127,9 @@ describe("XianClient automatic nonce reservations", () => {
     const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.pathname === "/abci_query") return nonceResponse(7);
-      if (url.pathname === "/tx") return jsonResponse({ result: { hash: "hash", tx_result: { code } } });
+      if (url.pathname === "/tx") {
+        return jsonResponse({ result: { hash: "HASH", height: "17", tx_result: { code } } });
+      }
       observed.push(decodeBroadcast(init).payload.nonce);
       return acceptedResponse("hash");
     }) as typeof fetch });

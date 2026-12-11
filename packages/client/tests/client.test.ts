@@ -8,6 +8,7 @@ import {
 } from "../src/encoding";
 import {
   Ed25519Signer,
+  RpcError,
   XianClient
 } from "../src/index";
 import type { XianWebSocketLike } from "../src/types";
@@ -1134,6 +1135,7 @@ describe("@xian-tech/client", () => {
         return jsonResponse({
           result: {
             hash: "ABC123",
+            height: "17",
             tx_result: {
               code: 0,
               data: encodeBase64Utf8('{"result":"ok"}')
@@ -1160,11 +1162,25 @@ describe("@xian-tech/client", () => {
   });
 
   it.each([
-    { first: 10, retained: 10, expected: [10, 12] },
-    { first: 10, retained: 1, expected: [3, 4, 5, 6, 7, 8, 9, 10, 12] },
-    { first: 5, retained: undefined, expected: [1, 2, 3, 4, 5, 12] },
-  ])("finds a receipt above the retention floor $retained when indexing is disabled", async ({
-    first, retained, expected
+    { height: "17", tx_result: { code: 0 } },
+    { hash: "ABC123", height: "17", tx_result: {} },
+    { hash: "ABC123", height: "0", tx_result: { code: 0 } },
+    { hash: "DEF456", height: "17", tx_result: { code: 0 } },
+  ])("rejects an indexed response without receipt evidence: %j", async (result) => {
+    const client = new XianClient({
+      rpcUrl: "http://127.0.0.1:26657",
+      fetchFn: async () => jsonResponse({ result })
+    });
+
+    await expect(client.getTx("ABC123")).rejects.toThrow(RpcError);
+  });
+
+  it.each([
+    { first: 10, retained: 10, expected: [10, 12], incompleteIndex: true },
+    { first: 10, retained: 1, expected: [3, 4, 5, 6, 7, 8, 9, 10, 12], incompleteIndex: false },
+    { first: 5, retained: undefined, expected: [1, 2, 3, 4, 5, 12], incompleteIndex: false },
+  ])("finds a receipt above the retention floor $retained when the index cannot confirm it", async ({
+    first, retained, expected, incompleteIndex
   }) => {
     const tx = prepareTransaction({
       payload: {
@@ -1178,7 +1194,11 @@ describe("@xian-tech/client", () => {
     let retainedHeight = retained;
     const fetchFn: typeof fetch = async (input) => {
       const { pathname, searchParams } = new URL(String(input));
-      if (pathname === "/tx") return jsonResponse({ error: { message: "transaction indexing is disabled" } });
+      if (pathname === "/tx") {
+        return jsonResponse(incompleteIndex
+          ? { result: { hash: tx.txHash } }
+          : { error: { message: "transaction indexing is disabled" } });
+      }
       if (pathname === "/status") {
         const height = statusPolls++ === 0 ? first : 12;
         if (height === 12) retainedHeight = 12;
@@ -1373,7 +1393,7 @@ it("decodes nested V2 contract numbers in a committed receipt", async () => {
   }));
   const client = new XianClient({
     rpcUrl: "http://localhost",
-    fetchFn: async () => jsonResponse({ result: { hash: "A", tx_result: { code: 0, data } } })
+    fetchFn: async () => jsonResponse({ result: { hash: "A", height: "17", tx_result: { code: 0, data } } })
   });
   const receipt = await client.getTx("A");
   expect(receipt.execution).toEqual({ result: [9007199254740993n, { __fixed__: amount }, "001.2"] });

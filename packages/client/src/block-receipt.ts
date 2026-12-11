@@ -1,6 +1,6 @@
 import { base64ToBytes } from "./encoding.js";
 import { RpcError } from "./errors.js";
-import { asRecord } from "./rpc-response.js";
+import { asRecord, isResultCode, rpcFields } from "./rpc-response.js";
 import { hashSubmittedTransaction } from "./transaction.js";
 
 type ReadRpc = (path: string) => Promise<Record<string, unknown>>;
@@ -36,7 +36,7 @@ export class BlockReceiptLookup {
     const results = asRecord((await this.read("/block_results?height=" + height)).result);
     const items = results.txs_results;
     const txResult: unknown = Array.isArray(items) ? items[index] : undefined;
-    if (txResult == null || typeof asRecord(txResult).code !== "number") {
+    if (!isResultCode(rpcFields(txResult).code)) {
       throw new RpcError("Transaction execution results are unavailable", { height, index, hash: this.hash });
     }
     return { result: {
