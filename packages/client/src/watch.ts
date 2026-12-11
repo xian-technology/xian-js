@@ -67,26 +67,32 @@ class ManagedSubscription<TMessage> implements WatchSubscription {
       return;
     }
 
-    this.socket = this.options.webSocketFactory(this.options.url);
-    this.socket.onopen = () => {
-      if (this.options.subscribeMessage) {
-        this.socket?.send(JSON.stringify(this.options.subscribeMessage));
+    const socket = this.options.webSocketFactory(this.options.url);
+    this.socket = socket;
+    socket.onopen = () => {
+      if (this.socket === socket && this.options.subscribeMessage) {
+        socket.send(JSON.stringify(this.options.subscribeMessage));
       }
     };
-    this.socket.onerror = () => {};
-    this.socket.onclose = () => {
-      if (this.closed) {
+    socket.onerror = () => {};
+    socket.onclose = () => {
+      if (this.socket !== socket) {
         return;
       }
-      this.reconnectTimer = setTimeout(() => this.connect(), 500);
+      this.socket = null;
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        this.connect();
+      }, 500);
     };
-    this.socket.onmessage = (event) => {
+    socket.onmessage = (event) => {
       // handleMessage may throw on unparseable payloads or if the user's
       // onMessage handler rejects. Returning the promise as `void` makes
       // those failures become unhandledrejection events, which is
       // process-terminating in Node. Swallow them here and surface via the
       // optional onError callback instead.
-      this.handleMessage(event.data).catch((err: unknown) => {
+      this.handleMessage(socket, event.data).catch((err: unknown) => {
+        if (this.socket !== socket) return;
         const error =
           err instanceof Error ? err : new Error(String(err));
         try {
@@ -98,9 +104,9 @@ class ManagedSubscription<TMessage> implements WatchSubscription {
     };
   }
 
-  private async handleMessage(rawData: unknown): Promise<void> {
+  private async handleMessage(socket: XianWebSocketLike, rawData: unknown): Promise<void> {
     const text = await coerceSocketMessage(rawData);
-    if (this.closed) {
+    if (this.socket !== socket) {
       return;
     }
     let parsed: unknown;
@@ -127,8 +133,9 @@ class ManagedSubscription<TMessage> implements WatchSubscription {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    this.socket?.close(1000, "unsubscribed");
+    const socket = this.socket;
     this.socket = null;
+    socket?.close(1000, "unsubscribed");
   }
 }
 

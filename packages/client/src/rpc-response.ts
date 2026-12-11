@@ -1,14 +1,18 @@
 import { TransportError } from "./errors.js";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null) {
+  if (!isRecord(value)) {
     throw new TransportError("expected object response");
   }
-  return value as Record<string, unknown>;
+  return value;
 }
 
 export function rpcFields(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? asRecord(value) : {};
+  return isRecord(value) ? value : {};
 }
 
 export function isCommittedHeight(height: unknown): boolean {

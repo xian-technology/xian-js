@@ -430,6 +430,39 @@ describe("@xian-tech/client", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it("drops a delayed dashboard frame from the socket it replaced", async () => {
+    const sockets: FakeSocket[] = [];
+    const client = new XianClient({
+      rpcUrl: "http://127.0.0.1:26657",
+      dashboardUrl: "http://127.0.0.1:8080",
+      webSocketFactory: (url) => {
+        const socket = new FakeSocket(url, []);
+        sockets.push(socket);
+        return socket;
+      }
+    });
+    let decode!: (value: string) => void;
+    const message = new Blob();
+    vi.spyOn(message, "text").mockReturnValue(new Promise((resolve) => { decode = resolve; }));
+    const listener = vi.fn();
+    vi.useFakeTimers();
+    const subscription = client.watch.blocks(listener);
+    try {
+      const old = sockets[0]!;
+      old.onmessage?.({ data: message } as MessageEvent<unknown>);
+      old.onclose?.({} as CloseEvent);
+      await vi.advanceTimersByTimeAsync(500);
+      await sockets[1]!.message('{"type":"new_block","height":14}');
+      decode('{"type":"new_block","height":13}');
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(listener.mock.calls).toEqual([[{ type: "new_block", height: 14 }]]);
+    } finally {
+      await subscription.unsubscribe();
+      vi.useRealTimers();
+    }
+  });
+
   it("reads RPC status without a WebSocket implementation", async () => {
     vi.stubGlobal("WebSocket", undefined);
     try {

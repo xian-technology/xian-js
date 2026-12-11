@@ -237,6 +237,14 @@ describe("broadcast response and finality behavior", () => {
       await expect(client.broadcastTx(tx, { mode: "commit" })).rejects.toBeInstanceOf(TransportError);
     }
   );
+
+  it("rejects an array in place of a single broadcast response", async () => {
+    const client = new XianClient({
+      rpcUrl: "http://node/",
+      fetchFn: async () => Response.json([])
+    });
+    await expect(client.broadcastTx(tx)).rejects.toThrow(TransportError);
+  });
   describe("duplicate transactions", () => {
     const localHash = prepareTransaction(tx).txHash;
     const duplicates = [
