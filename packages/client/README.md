@@ -98,7 +98,7 @@ nonce. Once a protected wallet has local active, retained, or pending keys, a
 missing remote record cannot switch it back to legacy signing. Transport errors
 and malformed registry responses propagate to the caller.
 
-For strict version-2 ordinary spends, CometBFT stores the five-byte
+For strict version-2 ordinary spends, the transaction wire format contains the five-byte
 `XIAN\x01` tag, the 3,401-byte authorization frame, and the canonical V2
 JSON payload. Lifecycle transactions and migration-network spends use the
 ASCII-hex envelope. `prepareTransaction(tx)` exposes the exact RPC body bytes
