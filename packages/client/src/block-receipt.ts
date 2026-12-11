@@ -27,20 +27,28 @@ export class BlockReceiptLookup {
   }
 
   private async readBlock(height: number): Promise<Record<string, unknown> | undefined> {
+    const targetHeight = String(height);
     const response = asRecord((await this.read("/block?height=" + height)).result);
-    const { txs } = asRecord(asRecord(response.block).data);
+    const block = rpcFields(response.block);
+    if (String(rpcFields(block.header).height) !== targetHeight) {
+      throw new RpcError("Block response height does not match the requested height", { height });
+    }
+    const { txs } = asRecord(block.data);
     if (!Array.isArray(txs)) return;
     const index = txs.findIndex((tx) =>
       typeof tx === "string" && hashSubmittedTransaction(base64ToBytes(tx)) === this.hash);
     if (index < 0) return;
     const results = asRecord((await this.read("/block_results?height=" + height)).result);
+    if (String(results.height) !== targetHeight) {
+      throw new RpcError("Block results height does not match the requested height", { height });
+    }
     const items = results.txs_results;
     const txResult: unknown = Array.isArray(items) ? items[index] : undefined;
     if (!isResultCode(rpcFields(txResult).code)) {
       throw new RpcError("Transaction execution results are unavailable", { height, index, hash: this.hash });
     }
     return { result: {
-      hash: this.hash, height: String(height), index, tx: txs[index], tx_result: txResult
+      hash: this.hash, height: targetHeight, index, tx: txs[index], tx_result: txResult
     } };
   }
 }

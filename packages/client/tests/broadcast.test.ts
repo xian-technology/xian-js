@@ -160,8 +160,8 @@ describe("broadcast response and finality behavior", () => {
     signed.payload.nonce = 99;
     signed.payload.kwargs.amount = "9";
     const submission = await pending;
-    expect(submission).toMatchObject({ admission: "accepted", finalized: true, nonce: 7, receipt: {
-      success: false, execution, transaction: tx
+    expect(submission).toMatchObject({ admission: "accepted", finalized: true, nonce: 7, message: "contract rejected", receipt: {
+      success: false, execution, transaction: tx, message: "contract rejected"
     } });
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });

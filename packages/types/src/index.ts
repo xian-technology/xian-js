@@ -51,3 +51,4 @@ export {
 } from "./message-signing.js";
 
 export { fixed } from "./fixed.js";
+export { transactionFailureReason } from "./transaction-failure.js";

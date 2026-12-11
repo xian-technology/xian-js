@@ -2,6 +2,7 @@ import {
   InjectedXianWallet,
   XIAN_INITIALIZED_EVENT,
   getInjectedXianProvider,
+  transactionFailureReason,
   waitForInjectedXianProvider,
   type BroadcastMode,
   type FindInjectedXianProviderOptions,
@@ -175,9 +176,9 @@ function incompleteCallMessage(result: SendCallResult): string {
 export function sendCallFailureMessage(result: SendCallResult): string | null {
   if (result.finalized && result.receipt) {
     if (result.receipt.success) return null;
-    const message = String(result.receipt.message ?? "").trim() ||
-      String(result.message ?? "").trim() || "Transaction failed";
-    return txFailureText(message);
+    const message = transactionFailureReason(result.receipt.message) ??
+      transactionFailureReason(result.message) ?? "Transaction failed";
+    return txFailureText(message.trim());
   }
   if (typeof result.message === "string" && result.message.trim()) return result.message;
   return incompleteCallMessage(result);

@@ -1,3 +1,5 @@
+export { transactionFailureReason } from "@xian-tech/types";
+
 export {
   assertExpectedSender,
   InMemoryXianProvider,

@@ -1176,11 +1176,11 @@ describe("@xian-tech/client", () => {
   });
 
   it.each([
-    { first: 10, retained: 10, expected: [10, 12], incompleteIndex: true },
+    { first: 10, retained: 10, expected: [10, 12, 12], incompleteIndex: true, stale: "results" },
     { first: 10, retained: 1, expected: [3, 4, 5, 6, 7, 8, 9, 10, 12], incompleteIndex: false },
-    { first: 5, retained: undefined, expected: [1, 2, 3, 4, 5, 12], incompleteIndex: false },
+    { first: 5, retained: undefined, expected: [1, 2, 3, 4, 5, 12, 12], incompleteIndex: false, stale: "header" },
   ])("finds a receipt above the retention floor $retained when the index cannot confirm it", async ({
-    first, retained, expected, incompleteIndex
+    first, retained, expected, incompleteIndex, stale
   }) => {
     const tx = prepareTransaction({
       payload: {
@@ -1191,6 +1191,7 @@ describe("@xian-tech/client", () => {
     });
     const requestedBlocks: number[] = [];
     let statusPolls = 0;
+    let returnedStale = false;
     let retainedHeight = retained;
     const fetchFn: typeof fetch = async (input) => {
       const { pathname, searchParams } = new URL(String(input));
@@ -1212,10 +1213,19 @@ describe("@xian-tech/client", () => {
         if (retainedHeight !== undefined && height < retainedHeight) {
           return jsonResponse({ error: { message: "height was pruned" } });
         }
-        return jsonResponse({ result: { block: { data: { txs: height === 12 ? [tx.rpcBase64] : [] } } } });
+        const staleHeader = height === 12 && stale === "header" && !returnedStale;
+        if (staleHeader) returnedStale = true;
+        return jsonResponse({ result: { block: {
+          header: { height: String(staleHeader ? 11 : height) },
+          data: { txs: height === 12 ? [tx.rpcBase64] : [] }
+        } } });
       }
       if (pathname === "/block_results") {
-        return jsonResponse({ result: { txs_results: [{ code: 0 }] } });
+        if (stale === "results" && !returnedStale) {
+          returnedStale = true;
+          return jsonResponse({ result: { height: "11", txs_results: [{ code: 1 }] } });
+        }
+        return jsonResponse({ result: { height: searchParams.get("height"), txs_results: [{ code: 0 }] } });
       }
       throw new Error(`unexpected path: ${pathname}`);
     };
@@ -1372,6 +1382,18 @@ it("reads operator telemetry as ordinary JSON on V2", async () => {
   await expect(client.getBdsStatus()).resolves.toEqual({ queue_ratio: 0.125 });
 });
 
+it.each([
+  [{ value: "AA==", info: "str" }, "\0"],
+  [{ value: "AA==" }, null],
+  [{ value: null, info: "str" }, null],
+])("interprets the legacy missing-state marker according to its value type", async (response, expected) => {
+  const client = new XianClient({
+    rpcUrl: "http://localhost",
+    fetchFn: async () => jsonResponse({ result: { response } })
+  });
+  await expect(client.getState("con_demo", "label")).resolves.toBe(expected);
+});
+
 it("uses exact storage balance after a contract-level balance_of error", async () => {
   const balance = "9007199254740993.125";
   const client = new XianClient({
@@ -1397,4 +1419,17 @@ it("decodes nested V2 contract numbers in a committed receipt", async () => {
   });
   const receipt = await client.getTx("A");
   expect(receipt.execution).toEqual({ result: [9007199254740993n, { __fixed__: amount }, "001.2"] });
+});
+
+it("keeps the node's execution data and presents its error as a string", async () => {
+  const execution = { status: 1, error: "Out of chi.", chi_used: 500 };
+  const client = new XianClient({
+    rpcUrl: "http://localhost",
+    fetchFn: async () => jsonResponse({ result: { hash: "ABC123", height: "17", tx_result: {
+      code: 1, log: "execution failed", data: btoa(JSON.stringify(execution))
+    } } })
+  });
+  await expect(client.getTx("ABC123")).resolves.toMatchObject({
+    success: false, execution, message: "Out of chi."
+  });
 });

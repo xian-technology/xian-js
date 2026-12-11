@@ -170,4 +170,13 @@ describe("@xian-tech/web-kit wallet helpers", () => {
     expect(txFailureText("Out of chi.")).toBe(OUT_OF_CHI_MESSAGE);
     expect(txFailureText("contract assertion failed")).toBe("contract assertion failed");
   });
+
+  it("displays the execution reason from a wallet with structured receipt messages", () => {
+    expect(sendCallFailureMessage({
+      submitted: true,
+      admission: "accepted",
+      finalized: true,
+      receipt: { success: false, message: { status: 1, result: "Out of chi.", chi_used: 500 } }
+    })).toBe(OUT_OF_CHI_MESSAGE);
+  });
 });

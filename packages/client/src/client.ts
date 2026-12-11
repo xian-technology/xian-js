@@ -1,3 +1,5 @@
+import { transactionFailureReason } from "@xian-tech/types";
+
 import { fetchResponse, readJsonResponse, readRpcErrorAnswer, withRequestDeadline } from "./transport.js";
 import { BROADCAST_ENDPOINTS, duplicateTxMessage, parseBroadcastResponse } from "./broadcast.js";
 import { BlockReceiptLookup } from "./block-receipt.js";
@@ -479,7 +481,7 @@ export class XianClient {
   }
 
   private decodeAbciValue(value: unknown, info?: unknown): unknown {
-    if (value == null || value === EMPTY_ABCI_VALUE) {
+    if (value == null || (value === EMPTY_ABCI_VALUE && info !== "str")) {
       return null;
     }
     const decodedUtf8 = base64ToUtf8(String(value));
@@ -519,7 +521,7 @@ export class XianClient {
     return {
       success,
       txHash,
-      message: success ? undefined : execution ?? txResult.log ?? "Transaction failed",
+      message: success ? undefined : transactionFailureReason(execution) ?? execution ?? txResult.log ?? "Transaction failed",
       response: data,
       transaction: this.decodeTxRecord(submittedTx ?? result.tx),
       execution
