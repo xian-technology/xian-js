@@ -221,6 +221,27 @@ describe("@xian-tech/provider injected discovery", () => {
     );
   });
 
+  it("omits unset broadcast options from injected wallet requests", async () => {
+    const request = vi.fn(async () => ({}));
+    const wallet = new InjectedXianWallet({ request, on: vi.fn(), removeListener: vi.fn() });
+    const intent = { contract: "currency", function: "transfer", kwargs: {} };
+    const tx = { payload: {
+      ...intent,
+      chain_id: "xian-local",
+      sender: "f".repeat(64),
+      nonce: 1,
+      chi_supplied: 50_000
+    } };
+
+    await wallet.sendCall(intent, { mode: "checktx", waitForTx: true });
+    await wallet.sendTransaction(tx, { waitForTx: false, timeoutMs: 2000, pollIntervalMs: 500 });
+
+    expect(request.mock.calls).toStrictEqual([
+      [{ method: "xian_sendCall", params: [{ intent, mode: "checktx", waitForTx: true }] }],
+      [{ method: "xian_sendTransaction", params: [{ tx, waitForTx: false, timeoutMs: 2000, pollIntervalMs: 500 }] }]
+    ]);
+  });
+
   it("refuses to forward bound intents when the wallet does not advertise support", async () => {
     const provider = {
       request: vi.fn(async () => ({ capabilities: { prepareTransaction: true, sendCall: true } })),

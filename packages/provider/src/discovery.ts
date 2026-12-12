@@ -54,6 +54,24 @@ export interface WaitForInjectedXianProviderOptions
   timeoutMs?: number;
 }
 
+interface BroadcastOptions {
+  mode?: BroadcastMode;
+  waitForTx?: boolean;
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+}
+
+function definedBroadcastOptions({
+  mode, waitForTx, timeoutMs, pollIntervalMs
+}: BroadcastOptions = {}): BroadcastOptions {
+  return {
+    ...(mode !== undefined ? { mode } : {}),
+    ...(waitForTx !== undefined ? { waitForTx } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {})
+  };
+}
+
 function getDefaultTarget(target?: XianInjectionTarget): XianInjectionTarget {
   if (target) {
     return target;
@@ -380,48 +398,22 @@ export class InjectedXianWallet {
 
   sendTransaction(
     tx: XianUnsignedTransaction,
-    options?: {
-      mode?: BroadcastMode;
-      waitForTx?: boolean;
-      timeoutMs?: number;
-      pollIntervalMs?: number;
-    }
+    options?: BroadcastOptions
   ): Promise<TransactionSubmission> {
     return this.request<TransactionSubmission>({
       method: "xian_sendTransaction",
-      params: [
-        {
-          tx,
-          mode: options?.mode,
-          waitForTx: options?.waitForTx,
-          timeoutMs: options?.timeoutMs,
-          pollIntervalMs: options?.pollIntervalMs
-        }
-      ]
+      params: [{ tx, ...definedBroadcastOptions(options) }]
     });
   }
 
   async sendCall(
     intent: XianTransactionIntent,
-    options?: {
-      mode?: BroadcastMode;
-      waitForTx?: boolean;
-      timeoutMs?: number;
-      pollIntervalMs?: number;
-    }
+    options?: BroadcastOptions
   ): Promise<TransactionSubmission> {
     await this.requireSenderBinding(intent);
     return this.request<TransactionSubmission>({
       method: "xian_sendCall",
-      params: [
-        {
-          intent,
-          mode: options?.mode,
-          waitForTx: options?.waitForTx,
-          timeoutMs: options?.timeoutMs,
-          pollIntervalMs: options?.pollIntervalMs
-        }
-      ]
+      params: [{ intent, ...definedBroadcastOptions(options) }]
     });
   }
 
