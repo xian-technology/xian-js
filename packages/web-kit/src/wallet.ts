@@ -18,7 +18,7 @@ export type WalletInfo = XianWalletInfo;
 export type CallIntent = XianTransactionIntent;
 
 export type SendCallResult = Pick<
-  TransactionSubmission, "submitted" | "admission" | "finalized" | "txHash" | "message" | "receipt"
+  TransactionSubmission, "status" | "submitted" | "admission" | "finalized" | "txHash" | "message" | "receipt"
 >;
 
 export interface SendCallOptions {

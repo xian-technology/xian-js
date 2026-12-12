@@ -21,6 +21,11 @@
       "types": "./dist/internal/nonce-reservation.d.ts",
       "import": "./dist/internal/nonce-reservation.js",
       "default": "./dist/internal/nonce-reservation.js"
+    },
+    "./contract-arguments": {
+      "types": "./dist/contract-arguments/index.d.ts",
+      "import": "./dist/contract-arguments/index.js",
+      "default": "./dist/contract-arguments/index.js"
     }
   },
   "publishConfig": {

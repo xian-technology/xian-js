@@ -30,6 +30,8 @@ export type {
 type Listener = (...args: unknown[]) => void;
 
 export interface TransactionSubmission {
+  /** Wallet outcome when supplied by the provider. Committed execution may fail. */
+  status?: "rejected" | "pending" | "committed";
   submitted: boolean;
   admission: TransactionAdmission;
   finalized: boolean;
