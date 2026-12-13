@@ -11,6 +11,7 @@ import {
   RpcError,
   XianClient
 } from "../src/index";
+import { BlockReceiptLookup } from "../src/block-receipt";
 import type { XianWebSocketLike } from "../src/types";
 import { hashSubmittedTransaction, decodeSubmittedTransaction, prepareTransaction } from "../src/transaction";
 
@@ -1211,7 +1212,16 @@ describe("@xian-tech/client", () => {
     await expect(client.getTx("ABC123")).rejects.toThrow(RpcError);
   });
 
+  it.each([{}, { txs: [1] }, { txs: [""] }])("reports unreadable block transactions: %j", async (data) => {
+    const lookup = new BlockReceiptLookup(async (path) => path === "/status"
+      ? { result: { sync_info: { latest_block_height: "1" } } }
+      : { result: { block: { header: { height: "1" }, data } } }, "A".repeat(64));
+    await expect(lookup.find()).rejects.toMatchObject({ name: "RpcError", details: { height: 1 } });
+  });
+
   it.each([
+    { first: 10, retained: 10, expected: [10, 12, 12], incompleteIndex: false, stale: "missing" },
+    { first: 10, retained: 10, expected: [10, 12, 12], incompleteIndex: false, stale: "entry" },
     { first: 10, retained: 10, expected: [10, 12, 12], incompleteIndex: true, stale: "results" },
     { first: 10, retained: 1, expected: [3, 4, 5, 6, 7, 8, 9, 10, 12], incompleteIndex: false },
     { first: 5, retained: undefined, expected: [1, 2, 3, 4, 5, 12, 12], incompleteIndex: false, stale: "header" },
@@ -1248,6 +1258,13 @@ describe("@xian-tech/client", () => {
         requestedBlocks.push(height);
         if (retainedHeight !== undefined && height < retainedHeight) {
           return jsonResponse({ error: { message: "height was pruned" } });
+        }
+        if (height === 12 && !returnedStale && (stale === "missing" || stale === "entry")) {
+          returnedStale = true;
+          return jsonResponse({ result: { block: {
+            header: { height: String(height) },
+            data: stale === "missing" ? {} : { txs: [null] }
+          } } });
         }
         const staleHeader = height === 12 && stale === "header" && !returnedStale;
         if (staleHeader) returnedStale = true;

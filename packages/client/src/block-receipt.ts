@@ -5,6 +5,14 @@ import { hashSubmittedTransaction } from "./transaction.js";
 
 type ReadRpc = (path: string) => Promise<Record<string, unknown>>;
 
+function blockTransactions(block: Record<string, unknown>, height: number): string[] {
+  const { txs } = asRecord(block.data);
+  if (!Array.isArray(txs) || txs.some((tx) => typeof tx !== "string" || !tx)) {
+    throw new RpcError("Block transactions are unavailable", { height });
+  }
+  return txs;
+}
+
 export class BlockReceiptLookup {
   private nextHeight: number | undefined;
 
@@ -33,10 +41,8 @@ export class BlockReceiptLookup {
     if (String(rpcFields(block.header).height) !== targetHeight) {
       throw new RpcError("Block response height does not match the requested height", { height });
     }
-    const { txs } = asRecord(block.data);
-    if (!Array.isArray(txs)) return;
-    const index = txs.findIndex((tx) =>
-      typeof tx === "string" && hashSubmittedTransaction(base64ToBytes(tx)) === this.hash);
+    const txs = blockTransactions(block, height);
+    const index = txs.findIndex((tx) => hashSubmittedTransaction(base64ToBytes(tx)) === this.hash);
     if (index < 0) return;
     const results = asRecord((await this.read("/block_results?height=" + height)).result);
     if (String(results.height) !== targetHeight) {
