@@ -5,7 +5,7 @@ import { BROADCAST_ENDPOINTS, duplicateTxMessage, parseBroadcastResponse } from 
 import { BlockReceiptLookup } from "./block-receipt.js";
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
 import { DEFAULT_VM_PROFILE, fixed, fixedValueText, parseInteger, type XianVmProfile } from "./numeric.js";
-import { decodeSubmittedTransaction, prepareTransaction, type PreparedTransaction } from "./transaction.js";
+import { decodeSubmittedTransaction, hashSubmittedTransaction, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 import {
   base64ToBytes,
   base64ToUtf8,
@@ -523,7 +523,7 @@ export class XianClient {
       txHash,
       message: success ? undefined : transactionFailureReason(execution) ?? execution ?? txResult.log ?? "Transaction failed",
       response: data,
-      transaction: this.decodeTxRecord(submittedTx ?? result.tx),
+      transaction: this.decodeTxRecord(submittedTx ?? result.tx, txHash),
       execution
     };
   }
@@ -534,9 +534,13 @@ export class XianClient {
     return this.vmProfile === "xian_vm_v2" ? decodeRuntime(text, this.vmProfile) : parseJsonResult(text);
   }
 
-  private decodeTxRecord(value: unknown): XianSignedTransaction | undefined {
+  private decodeTxRecord(value: unknown, txHash?: string): XianSignedTransaction | undefined {
     if (value == null) return undefined;
-    return decodeSubmittedTransaction(base64ToBytes(String(value)), this.vmProfile) as XianSignedTransaction;
+    const bytes = base64ToBytes(String(value));
+    if (txHash && hashSubmittedTransaction(bytes) !== txHash.toUpperCase()) {
+      throw new RpcError("Transaction bytes do not match the receipt hash", { txHash });
+    }
+    return decodeSubmittedTransaction(bytes, this.vmProfile) as XianSignedTransaction;
   }
 
   async getGenesis(): Promise<Record<string, unknown>> {

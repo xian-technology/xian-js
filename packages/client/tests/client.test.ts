@@ -1212,6 +1212,23 @@ describe("@xian-tech/client", () => {
     await expect(client.getTx("ABC123")).rejects.toThrow(RpcError);
   });
 
+  it("rejects indexed transaction bytes belonging to a different transfer", async () => {
+    const tx = prepareTransaction({
+      payload: {
+        chain_id: "local", sender: "a".repeat(64), nonce: 0, chi_supplied: 100,
+        contract: "currency", function: "transfer", kwargs: { to: "bob", amount: 1 }
+      },
+      metadata: { signature: "b".repeat(128) }
+    });
+    const client = new XianClient({
+      rpcUrl: "http://127.0.0.1:26657",
+      fetchFn: async () => jsonResponse({ result: {
+        hash: "A".repeat(64), height: "17", tx: tx.rpcBase64, tx_result: { code: 0 }
+      } })
+    });
+    await expect(client.getTx("A".repeat(64))).rejects.toThrow(RpcError);
+  });
+
   it.each([{}, { txs: [1] }, { txs: [""] }])("reports unreadable block transactions: %j", async (data) => {
     const lookup = new BlockReceiptLookup(async (path) => path === "/status"
       ? { result: { sync_info: { latest_block_height: "1" } } }
