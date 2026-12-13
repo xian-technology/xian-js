@@ -1,5 +1,5 @@
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
-import { TransportError } from "./errors.js";
+import { RpcError, TransportError } from "./errors.js";
 import type { BroadcastMode, TransactionAdmission, TransactionSubmission } from "./types.js";
 
 export const BROADCAST_ENDPOINTS: Record<BroadcastMode, string> = {
@@ -39,19 +39,26 @@ function rpcErrorMessage(data: Record<string, unknown>): string | undefined {
   return "error" in data ? readErrorMessage(asRecord(data.error)) : undefined;
 }
 
+function broadcastHash(returned: unknown, txHash: string): string | undefined {
+  if (typeof returned !== "string" || !returned) return undefined;
+  if (returned.toUpperCase() !== txHash) {
+    throw new RpcError("Broadcast transaction hash mismatch", { txHash });
+  }
+  return txHash;
+}
+
 /** Decode admission/finality evidence; receipt polling belongs to the client. */
 export function parseBroadcastResponse(
   mode: BroadcastMode,
   data: Record<string, unknown>,
-  prepared: Pick<TransactionSubmission, "nonce" | "chiSupplied" | "txHash">
+  prepared: Required<Pick<TransactionSubmission, "nonce" | "chiSupplied" | "txHash">>
 ): TransactionSubmission {
   const response = asRecord(data.result ?? {});
-  const txHash = typeof response.hash === "string" && response.hash ? response.hash : undefined;
   const submission: TransactionSubmission = {
     submitted: !("error" in data),
     admission: "unknown",
     finalized: false,
-    txHash,
+    txHash: broadcastHash(response.hash, prepared.txHash),
     message: rpcErrorMessage(data),
     mode,
     nonce: prepared.nonce,
@@ -63,7 +70,7 @@ export function parseBroadcastResponse(
   if (duplicate !== undefined) {
     // The node cache holds these exact bytes, which proves neither admission
     // nor execution: unresolved until a receipt for the hash settles it.
-    return { ...submission, submitted: true, txHash: txHash ?? prepared.txHash, message: duplicate };
+    return { ...submission, submitted: true, txHash: prepared.txHash, message: duplicate };
   }
   if ("error" in data) {
     if (mode === "commit") {

@@ -199,7 +199,7 @@ describe("production account authorization", { timeout: 60000 }, () => {
         expect(body.method).toBe("broadcast_tx_sync");
         expect(atob(body.params.tx)).toBe(prepareTransaction(tx).rpcHex);
         return new Response(
-          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { code: 0, hash: "1234" } }),
+          JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { code: 0, hash: prepareTransaction(tx).txHash } }),
           { status: 200 }
         );
       }

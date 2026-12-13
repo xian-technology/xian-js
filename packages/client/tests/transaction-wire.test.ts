@@ -19,7 +19,7 @@ describe("shared canonical transaction vectors", () => {
         fetchFn: (async (_input: string | URL, init?: RequestInit) => {
           const { params } = JSON.parse(String(init?.body));
           submitted = Buffer.from(params.tx, "base64").toString("ascii");
-          return new Response(JSON.stringify({ result: { code: 0, hash: "test" } }));
+          return new Response(JSON.stringify({ result: { code: 0 } }));
         }) as typeof fetch
       });
       const payload = vector.payload;

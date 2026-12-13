@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { base64ToBytes } from "../src/encoding";
 import { Ed25519Signer, XianClient } from "../src/index";
 import { compileContractArtifacts } from "../src/index";
-import { decodeSubmittedTransaction } from "../src/transaction";
+import { hashSubmittedTransaction, decodeSubmittedTransaction } from "../src/transaction";
 
 const COUNTER_SOURCE = `
 counter = Variable()
@@ -32,16 +32,18 @@ describe.runIf(process.env.XIAN_WASM_COMPILER_TEST === "1")(
   () => {
     it("deploys source without submitting client-compiled IR", async () => {
       const signer = new Ed25519Signer("2".repeat(64));
+      let submittedHash = "";
       let signedPayload: Record<string, unknown> | null = null;
       const fetchFn = vi.fn(async (input: string | URL, init?: RequestInit) => {
         const url = new URL(String(input));
         if (url.pathname === "/") {
           const { params } = JSON.parse(String(init?.body));
+          submittedHash = hashSubmittedTransaction(base64ToBytes(params.tx));
           const signed = decodeSubmittedTransaction(base64ToBytes(params.tx), "xian_vm_v2") as Record<string, unknown>;
           signedPayload = signed?.payload as Record<string, unknown>;
           return jsonResponse({
             result: {
-              hash: "WASMDEPLOY",
+              hash: submittedHash,
               code: 0
             }
           });
@@ -63,7 +65,7 @@ describe.runIf(process.env.XIAN_WASM_COMPILER_TEST === "1")(
         mode: "checktx"
       });
 
-      expect(submission.txHash).toBe("WASMDEPLOY");
+      expect(submission.txHash).toBe(submittedHash);
       expect(signedPayload?.kwargs).toMatchObject({
         name: "con_counter",
         code: COUNTER_SOURCE

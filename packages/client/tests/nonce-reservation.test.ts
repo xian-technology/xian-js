@@ -32,8 +32,8 @@ function nonceResponse(nonce: number): Response {
   });
 }
 
-function acceptedResponse(hash: string): Response {
-  return jsonResponse({ result: { hash, code: 0 } });
+function acceptedResponse(): Response {
+  return jsonResponse({ result: { code: 0 } });
 }
 
 function decodeBroadcast(init: RequestInit | undefined): XianSignedTransaction {
@@ -78,6 +78,17 @@ describe("XianClient automatic nonce reservations", () => {
     );
   });
 
+  it("keeps the nonce unresolved after a rejection for a different transaction", async () => {
+    const sender = "a".repeat(64);
+    const client = new XianClient({ rpcUrl: "http://node", fetchFn: async (input) =>
+      String(input).includes("abci_query")
+        ? nonceResponse(7)
+        : jsonResponse({ result: { hash: "C".repeat(64), code: 7 } })
+    });
+    await expect(send(client, sender, signer(sender))).rejects.toMatchObject({ name: "RpcError" });
+    await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
+  });
+
   it("waits for admission evidence after an async broadcast", async () => {
     const sender = "a".repeat(64);
     let networkNonce = 7;
@@ -85,7 +96,7 @@ describe("XianClient automatic nonce reservations", () => {
     const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL, init?: RequestInit) => {
       if (String(input).includes("abci_query")) return nonceResponse(networkNonce);
       observed.push(decodeBroadcast(init).payload.nonce);
-      return acceptedResponse("hash");
+      return acceptedResponse();
     }) as typeof fetch });
 
     await expect(client.sendTx({ sender, signer: signer(sender), chainId: "chain-a",
@@ -108,7 +119,7 @@ describe("XianClient automatic nonce reservations", () => {
       observed.push(decodeBroadcast(init).payload.nonce);
       return observed.length === 1
         ? jsonResponse({ error: { message: "Internal error", data: "tx already exists in cache" } })
-        : acceptedResponse("hash");
+        : acceptedResponse();
     }) as typeof fetch });
 
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
@@ -128,10 +139,10 @@ describe("XianClient automatic nonce reservations", () => {
       const url = new URL(String(input));
       if (url.pathname === "/abci_query") return nonceResponse(7);
       if (url.pathname === "/tx") {
-        return jsonResponse({ result: { hash: "HASH", height: "17", tx_result: { code } } });
+        return jsonResponse({ result: { hash: url.searchParams.get("hash")?.slice(2), height: "17", tx_result: { code } } });
       }
       observed.push(decodeBroadcast(init).payload.nonce);
-      return acceptedResponse("hash");
+      return acceptedResponse();
     }) as typeof fetch });
 
     await expect(client.sendTx({ sender, signer: signer(sender), chainId: "chain-a",
@@ -172,7 +183,7 @@ describe("XianClient automatic nonce reservations", () => {
       }
       if (url.pathname === "/") {
         observed.push(decodeBroadcast(init).payload.nonce);
-        return acceptedResponse(`hash-${observed.length}`);
+        return acceptedResponse();
       }
       throw new Error(`unexpected URL: ${url}`);
     }) as typeof fetch;
@@ -207,8 +218,8 @@ describe("XianClient automatic nonce reservations", () => {
       if (url.pathname === "/") {
         observed.push(decodeBroadcast(init).payload.nonce);
         return observed.length === 1
-          ? jsonResponse({ result: { hash: "rejected", code: 7, log: "bad nonce" } })
-          : acceptedResponse("accepted");
+          ? jsonResponse({ result: { code: 7, log: "bad nonce" } })
+          : acceptedResponse();
       }
       throw new Error(`unexpected URL: ${url}`);
     }) as typeof fetch;
@@ -242,7 +253,7 @@ describe("XianClient automatic nonce reservations", () => {
         observed.push(decodeBroadcast(init).payload.nonce);
         return observed.length === 1
           ? jsonResponse({ error: { code: -32603, message: "not submitted" } })
-          : acceptedResponse("accepted");
+          : acceptedResponse();
       }
       throw new Error(`unexpected URL: ${url}`);
     }) as typeof fetch;
@@ -273,7 +284,7 @@ describe("XianClient automatic nonce reservations", () => {
       }
       if (url.pathname === "/") {
         observed.push(decodeBroadcast(init).payload.nonce);
-        return acceptedResponse("accepted");
+        return acceptedResponse();
       }
       throw new Error(`unexpected URL: ${url}`);
     }) as typeof fetch;
@@ -321,7 +332,7 @@ describe("XianClient automatic nonce reservations", () => {
       }
       if (url.pathname === "/") {
         observed.push(decodeBroadcast(init).payload.nonce);
-        return acceptedResponse("accepted");
+        return acceptedResponse();
       }
       throw new Error(`unexpected URL: ${url}`);
     }) as typeof fetch;
@@ -357,7 +368,7 @@ describe("XianClient automatic nonce reservations", () => {
         if (broadcasts === 1) {
           throw new Error("connection reset");
         }
-        return acceptedResponse("recovered");
+        return acceptedResponse();
       }
       throw new Error(`unexpected URL: ${url}`);
     }) as typeof fetch;
@@ -411,7 +422,7 @@ describe("XianClient automatic nonce reservations", () => {
           failBroadcast = false;
           throw new Error("timed out");
         }
-        return acceptedResponse("accepted");
+        return acceptedResponse();
       }
       throw new Error(`unexpected URL: ${url}`);
     }) as typeof fetch;
@@ -439,7 +450,7 @@ describe("XianClient automatic nonce reservations", () => {
       fetchFn: (async (input: string | URL, init?: RequestInit) => {
         if (String(input).includes("abci_query")) return nonceResponse(networkNonce);
         observed.push(decodeBroadcast(init).payload.nonce);
-        return acceptedResponse("accepted");
+        return acceptedResponse();
       }) as typeof fetch
     });
     const failure = new Error("persistence failed");
@@ -472,7 +483,7 @@ describe("XianClient automatic nonce reservations", () => {
       }
       const tx = decodeBroadcast(init);
       firstObserved.push([tx.payload.sender, tx.payload.chain_id, tx.payload.nonce]);
-      return acceptedResponse(`first-${firstObserved.length}`);
+      return acceptedResponse();
     }) as typeof fetch;
     const secondFetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -481,7 +492,7 @@ describe("XianClient automatic nonce reservations", () => {
         return nonceResponse(5);
       }
       secondObserved.push(decodeBroadcast(init).payload.nonce);
-      return acceptedResponse("second");
+      return acceptedResponse();
     }) as typeof fetch;
     const first = new XianClient({ rpcUrl: "http://node", fetchFn: firstFetch });
     const second = new XianClient({ rpcUrl: "http://node", fetchFn: secondFetch });
@@ -529,7 +540,7 @@ describe("XianClient automatic nonce reservations", () => {
       }
       const tx = decodeBroadcast(init);
       observed.push(`${tx.payload.sender}:${tx.payload.chain_id}`);
-      return acceptedResponse(`hash-${observed.length}`);
+      return acceptedResponse();
     }) as typeof fetch;
     const client = new XianClient({ rpcUrl: "http://node", fetchFn });
 
@@ -559,7 +570,7 @@ describe("durable prepared transaction observer", () => {
       if (String(input).includes("abci_query")) return nonceResponse(7);
       expect(persisted).toBe(true);
       expect(JSON.parse(String(init?.body)).params.tx).toBe(preparedBase64);
-      return acceptedResponse("hash");
+      return acceptedResponse();
     }) as typeof fetch });
     await client.sendTx({ sender, signer: signer(sender), chainId: "chain-a", nonce,
       contract: "currency", function: "transfer", kwargs: { to: "bob", amount: 1 }, chi: 100,
@@ -580,7 +591,7 @@ describe("durable prepared transaction observer", () => {
     const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL, init?: RequestInit) => {
       if (String(input).includes("abci_query")) return nonceResponse(7);
       nonces.push(decodeBroadcast(init).payload.nonce);
-      return acceptedResponse("hash");
+      return acceptedResponse();
     }) as typeof fetch });
     await expect(client.sendTx({ sender, signer: signer(sender), chainId: "chain-a",
       contract: "currency", function: "transfer", kwargs: { to: "bob", amount: 1 }, chi: 100,
@@ -609,7 +620,7 @@ describe("durable prepared transaction observer", () => {
     const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL, init?: RequestInit) => {
       if (String(input).includes("abci_query")) return nonceResponse(7);
       observed.push(decodeBroadcast(init).payload.nonce);
-      return observed.length === 1 ? rpcRefusal(refusal) : acceptedResponse("hash");
+      return observed.length === 1 ? rpcRefusal(refusal) : acceptedResponse();
     }) as typeof fetch });
 
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
@@ -658,7 +669,7 @@ describe("durable prepared transaction observer", () => {
   it("keeps a nonce unresolved when a CheckTx response contains no valid status", async () => {
     const sender = "a".repeat(64);
     const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL) =>
-      String(input).includes("abci_query") ? nonceResponse(7) : jsonResponse({ result: { hash: "hash" } })
+      String(input).includes("abci_query") ? nonceResponse(7) : jsonResponse({ result: {} })
     ) as typeof fetch });
 
     await expect(send(client, sender, signer(sender))).resolves.toMatchObject({

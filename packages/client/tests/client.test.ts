@@ -12,7 +12,7 @@ import {
   XianClient
 } from "../src/index";
 import type { XianWebSocketLike } from "../src/types";
-import { decodeSubmittedTransaction, prepareTransaction } from "../src/transaction";
+import { hashSubmittedTransaction, decodeSubmittedTransaction, prepareTransaction } from "../src/transaction";
 
 function encodeBase64Utf8(value: string): string {
   return btoa(value);
@@ -98,7 +98,6 @@ describe("@xian-tech/client", () => {
       if (new URL(url).pathname === "/") {
         return jsonResponse({
           result: {
-            hash: "ABC123",
             code: 0
           }
         });
@@ -124,21 +123,23 @@ describe("@xian-tech/client", () => {
 
     expect(submission.submitted).toBe(true);
     expect(submission.admission).toBe("accepted");
-    expect(submission.txHash).toBe("ABC123");
+    expect(submission.txHash).toBe(prepareTransaction(signedTx).txHash);
   });
 
   it("submits contract source", async () => {
     const signer = new Ed25519Signer("2".repeat(64));
+    let submittedHash = "";
     let signedPayload: Record<string, unknown> | null = null;
     const fetchFn = vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.pathname === "/") {
         const { params } = JSON.parse(String(init?.body));
+        submittedHash = hashSubmittedTransaction(base64ToBytes(params.tx));
         const signed = decodeSubmittedTransaction(base64ToBytes(params.tx), "xian_vm_v2") as Record<string, unknown>;
         signedPayload = signed?.payload as Record<string, unknown>;
         return jsonResponse({
           result: {
-            hash: "DEPLOY123",
+            hash: submittedHash,
             code: 0
           }
         });
@@ -162,7 +163,7 @@ describe("@xian-tech/client", () => {
       mode: "checktx"
     });
 
-    expect(submission.txHash).toBe("DEPLOY123");
+    expect(submission.txHash).toBe(submittedHash);
     expect(signedPayload).toMatchObject({
       chain_id: "xian-local",
       contract: "submission",
@@ -180,16 +181,18 @@ describe("@xian-tech/client", () => {
 
   it("deploys contract source without submitting client IR", async () => {
     const signer = new Ed25519Signer("2".repeat(64));
+    let submittedHash = "";
     let signedPayload: Record<string, unknown> | null = null;
     const fetchFn = vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.pathname === "/") {
         const { params } = JSON.parse(String(init?.body));
+        submittedHash = hashSubmittedTransaction(base64ToBytes(params.tx));
         const signed = decodeSubmittedTransaction(base64ToBytes(params.tx), "xian_vm_v2") as Record<string, unknown>;
         signedPayload = signed?.payload as Record<string, unknown>;
         return jsonResponse({
           result: {
-            hash: "DEPLOY456",
+            hash: submittedHash,
             code: 0
           }
         });
@@ -211,7 +214,7 @@ describe("@xian-tech/client", () => {
       mode: "checktx"
     });
 
-    expect(submission.txHash).toBe("DEPLOY456");
+    expect(submission.txHash).toBe(submittedHash);
     expect(signedPayload).toMatchObject({
       function: "submit_contract",
       kwargs: {

@@ -230,6 +230,10 @@ carrying the simulation's error text, instead of building a call whose
 simulation failed, which would fail on chain and pay its fee. The Python SDK
 uses the same rule.
 
+If a broadcast reply names a different transaction, the SDK raises
+`RpcError` and leaves the outcome unresolved. Check the original transaction
+using the local hash in `error.details.txHash` before sending again.
+
 Automatic sends reserve nonces per `XianClient`, chain, and sender. Concurrent
 `sendTx(...)` calls (including contract and token convenience helpers) therefore
 run their build, sign, and broadcast lifecycles in nonce order and use distinct
