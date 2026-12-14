@@ -518,6 +518,32 @@ describe("@xian-tech/client", () => {
     await subscription.unsubscribe();
   });
 
+  it.each([
+    ["int", btoa("500"), 500],
+    ["decimal", btoa("500.000000000000000000000000000001"), { __fixed__: "500.000000000000000000000000000001" }],
+    ["", "AA==", 0]
+  ])("reads committed native balances without simulating a fee (%s)", async (info, value, expected) => {
+    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+      const response = String(input).includes("simulate_tx")
+        ? { value: btoa('{"status":0,"result":{"__fixed__":"484.9"}}') }
+        : { info, value };
+      return jsonResponse({ result: { response } });
+    });
+    const client = new XianClient({ rpcUrl: "http://localhost", fetchFn });
+    await expect(client.token().balanceOf("alice")).resolves.toEqual(expected);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const path = new URL(String(fetchFn.mock.calls[0][0])).searchParams.get("path");
+    expect(path).toBe('"/get/currency.balances:alice"');
+  });
+
+  it("keeps computed balances for custom tokens", async () => {
+    const client = new XianClient({
+      rpcUrl: "http://localhost",
+      fetchFn: async () => jsonResponse({ result: { response: { value: btoa('{"status":0,"result":42}') } } })
+    });
+    await expect(client.token("con_rewards").balanceOf("alice")).resolves.toBe(42);
+  });
+
   it("falls back to direct state reads when balance simulation fails", async () => {
     const fetchFn = vi.fn(async (input: string | URL) => {
       const url = String(input);
@@ -531,7 +557,7 @@ describe("@xian-tech/client", () => {
           }
         });
       }
-      if (url.includes("/abci_query") && url.includes("currency.balances")) {
+      if (url.includes("/abci_query") && url.includes("con_rewards.balances")) {
         return jsonResponse({
           result: {
             response: {
@@ -549,7 +575,7 @@ describe("@xian-tech/client", () => {
       fetchFn
     });
 
-    await expect(client.getBalance("a".repeat(64))).resolves.toBe(12);
+    await expect(client.getBalance("a".repeat(64), { contract: "con_rewards" })).resolves.toBe(12);
   });
 
   it("reads token metadata and chi rate through state lookups", async () => {
@@ -1475,7 +1501,7 @@ it("uses exact storage balance after a contract-level balance_of error", async (
       return jsonResponse({ result: { response } });
     }
   });
-  await expect(client.getBalance("alice")).resolves.toEqual({__fixed__:balance});
+  await expect(client.getBalance("alice", { contract: "con_rewards" })).resolves.toEqual({__fixed__:balance});
 });
 
 it("decodes nested V2 contract numbers in a committed receipt", async () => {

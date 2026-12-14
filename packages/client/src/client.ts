@@ -627,6 +627,11 @@ export class XianClient {
 
   async getBalance(address: string, options?: { contract?: string }): Promise<unknown> {
     const contract = options?.contract ?? "currency";
+    // A simulated sender sees its native balance after the fee reservation.
+    if (contract === "currency") {
+      const balance = await this.getState(contract, "balances", [address]);
+      return balance === null ? 0 : balance;
+    }
     try {
       const balance = await this.call({
         sender: address,
