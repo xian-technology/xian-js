@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { fixedHex, hex, scopeBytes, u64, join } from "../src/matrict/bytes.js";
-import { noteKeys, noteMac, open, wipe } from "../src/matrict/crypto.js";
+import { attest, noteKeys, noteMac, open, wipe } from "../src/matrict/crypto.js";
 
 it("recovers the independent Go FIPS 203/204 and HPKE fixture with its exact scoped note context", () => {
   const v = JSON.parse(
@@ -35,6 +35,21 @@ it("recovers the independent Go FIPS 203/204 and HPKE fixture with its exact sco
     expect(() => open(keys, scope, 1, pk, coin, packet)).toThrow();
     packet[1604] ^= 1;
     expect(() => open(keys, scope, 1, pk, coin, packet)).toThrow();
+  } finally {
+    wipe(keys);
+  }
+});
+
+it("checks each ML-DSA authorization before returning a private spend", () => {
+  const scope = new Uint8Array(32);
+  const keys = noteKeys(new Uint8Array(32).fill(7), scope, new Uint8Array(32));
+  const body = Uint8Array.of(1, 2, 3);
+  try {
+    expect(attest(keys, scope, 0, body)).toHaveLength(1952 + 3309);
+    keys.sig.publicKey[0] ^= 1;
+    expect(() => attest(keys, scope, 1, body)).toThrow(
+      "signature self-check failed",
+    );
   } finally {
     wipe(keys);
   }

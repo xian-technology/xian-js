@@ -163,6 +163,8 @@ export function attest(
     join(domain("SPEND"), scope, Uint8Array.of(slot), body),
   );
   const sig = ml_dsa65.sign(digest, keys.sig.secretKey);
+  if (!ml_dsa65.verify(sig, digest, keys.sig.publicKey))
+    throw Error("ML-DSA-65 note signature self-check failed");
   return join(keys.sig.publicKey, sig);
 }
 
