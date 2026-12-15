@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { realpathSync, readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { XianClient, NonceReservationError } from "@xian-tech/client";
@@ -33,10 +34,12 @@ const client = new XianClient({
       } } });
     }
     const { params } = JSON.parse(init.body);
-    const encoded = Buffer.from(params.tx, "base64").toString("ascii");
+    const wire = Buffer.from(params.tx, "base64");
+    const encoded = wire.toString("ascii");
     const tx = JSON.parse(Buffer.from(encoded, "hex").toString("utf8"));
     clientObserved.push(tx.payload.nonce);
-    return response({ result: { hash: "hash", code: 0 } });
+    const hash = createHash("sha256").update(wire).digest("hex").toUpperCase();
+    return response({ result: { hash, code: 0 } });
   }
 });
 const sendClient = (mode) => client.sendTx({
