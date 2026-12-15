@@ -536,6 +536,16 @@ describe("@xian-tech/client", () => {
     expect(path).toBe('"/get/currency.balances:alice"');
   });
 
+  it.each(["a\\nb", 'a"b', "a\nb"])("queries the exact balance key for %j", async (account) => {
+    const fetchFn = vi.fn(async (_input: string | URL | Request) =>
+      jsonResponse({ result: { response: { info: "int", value: btoa("5") } } })
+    );
+    const client = new XianClient({ rpcUrl: "http://localhost", fetchFn });
+    await expect(client.token().balanceOf(account)).resolves.toBe(5);
+    const path = new URL(String(fetchFn.mock.calls[0][0])).searchParams.get("path");
+    expect(JSON.parse(path ?? "")).toBe("/get/currency.balances:" + account);
+  });
+
   it("keeps computed balances for custom tokens", async () => {
     const client = new XianClient({
       rpcUrl: "http://localhost",

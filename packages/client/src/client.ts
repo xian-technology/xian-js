@@ -452,7 +452,7 @@ export class XianClient {
       });
     } else {
       const url = new URL(`${this.rpcUrl}/abci_query`);
-      url.searchParams.set("path", `"${path}"`);
+      url.searchParams.set("path", JSON.stringify(path));
       data = await this.requestJson("POST", url.toString(), options);
     }
     if ("error" in data) {
