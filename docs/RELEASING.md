@@ -71,11 +71,14 @@ Release checklist:
 2. Run `npm install` if package metadata changed and commit the resulting
    `package-lock.json` update.
 3. Update `release-manifest.json` to the exact released `xian-contracting`
-   commit used for this SDK release. Its compiler version must match both that
-   source checkout and the local file entry in `package-lock.json`.
+   commit for wire fixtures and MatRiCT assets. Once its compiler is on npm,
+   run `npm install --save-dev --save-exact @xian-tech/compiler@<version>`
+   with that version. Commit the exact pin and npm lockfile, including the
+   tarball URL and integrity hash. Keep the client's optional peer range
+   compatible with the tested version.
 4. Run `node scripts/release-context.mjs validate-manifest`.
-5. Run `npm ci`, `npm audit --include=dev --audit-level=info`, and
-   `npm run validate`.
+5. Run `npm ci`, `npm audit --include=dev --audit-level=info`,
+   `npm run test:compiler`, and `npm run validate`.
 6. Commit the release version and manifest changes from a clean tree.
 7. Create and push a tag in the form `vX.Y.Z`.
 

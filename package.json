@@ -13,20 +13,19 @@
     "examples/*"
   ],
   "scripts": {
-    "build:compiler": "PATH=/opt/homebrew/opt/rustup/bin:$PATH npm --prefix ../xian-contracting/packages/xian-compiler-core/npm run build",
     "build": "npm run build --workspace @xian-tech/types && npm run build --workspaces --if-present",
     "typecheck": "npm run build --workspace @xian-tech/types && npm run build --workspace @xian-tech/provider && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "test:matrict": "XIAN_MATRICT_PROOF_TEST=1 vitest run packages/client/tests/matrict-real.test.ts",
+    "test:matrict": "node scripts/verify-matrict-source.mjs && XIAN_MATRICT_PROOF_TEST=1 vitest run packages/client/tests/matrict-real.test.ts",
     "test:live:dex": "node scripts/dex-live-smoke.mjs",
-    "test:compiler": "node scripts/verify-matrict-source.mjs && npm run build --workspace @xian-tech/types && npm run build:compiler && XIAN_WASM_COMPILER_TEST=1 vitest run packages/client/tests/compiler-wasm.test.ts",
+    "test:compiler": "npm run build --workspace @xian-tech/types && XIAN_WASM_COMPILER_TEST=1 vitest run packages/client/tests/compiler-wasm.test.ts",
     "test:release": "node --test scripts/release-context.node-test.mjs",
     "validate": "npm run typecheck && npm run build && npm run test && npm run test:matrict && npm run test:release && npm run test:package",
     "test:package": "node scripts/packed-install-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.1.0",
-    "@xian-tech/compiler": "file:../xian-contracting/packages/xian-compiler-core/npm",
+    "@xian-tech/compiler": "0.3.1",
     "typescript": "^6.0.3",
     "vite-plugin-wasm": "^3.6.0",
     "vitest": "^4.1.5"

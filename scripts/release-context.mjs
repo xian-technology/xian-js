@@ -216,9 +216,27 @@ export function verifySelfVersions(root, policy, version) {
   }
 }
 
+function verifyCompilerLock(root, lock, name, version) {
+  const pkg = readJson(join(root, "package.json"));
+  const entry = lock.packages?.[`node_modules/${name}`];
+  const tarball = `https://registry.npmjs.org/${name}/-/compiler-${version}.tgz`;
+  if (
+    pkg.devDependencies?.[name] !== version ||
+    entry?.version !== version ||
+    entry.resolved !== tarball ||
+    !entry.integrity
+  ) {
+    fail(`Expected an exact npm pin for ${name}@${version} with a locked tarball and integrity`);
+  }
+}
+
 export function verifyComponentLock(root, policy, component) {
   const lock = readJson(join(root, "package-lock.json"));
   for (const [name, packageSpec] of Object.entries(component.packages)) {
+    if (name === "@xian-tech/compiler") {
+      verifyCompilerLock(root, lock, name, packageSpec.version);
+      continue;
+    }
     const expectedLockPath = `../${policy.component}/${dirname(packageSpec.path)}`;
     const locked = lock.packages?.[expectedLockPath];
     if (!locked) {

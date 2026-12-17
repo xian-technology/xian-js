@@ -31,8 +31,15 @@ flowchart LR
 ## Quick Start
 
 ```bash
-npm install
-npm run validate
+npm install @xian-tech/client
+```
+
+For local compilation with `compileContractArtifacts`, install the optional
+WASM compiler alongside the client or pass your own compiler implementation.
+Signing, RPC calls and source deployment work without the compiler.
+
+```bash
+npm install --save-exact @xian-tech/compiler@0.3.1
 ```
 
 Use a funded local account in `XIAN_PRIVATE_KEY` and a recipient public key in
@@ -437,14 +444,18 @@ same flows interactively.
 ## Validation
 
 ```bash
-npm install
+npm ci
+npm run test:compiler
 npm run typecheck
 npm run build
 npm run test
 ```
 
-`npm run validate` runs the workspace checks used in CI. CI and releases also
-require `npm audit --include=dev --audit-level=info` to pass.
+`npm ci` installs the published WASM package. `npm run test:compiler` works
+with just this checkout and Node.js. For the full `npm run validate` suite,
+check out `../xian-contracting` at the revision in `release-manifest.json`
+for wire fixtures and the MatRiCT asset comparison. CI and releases run
+both commands and `npm audit --include=dev --audit-level=info`.
 
 ## Related Docs
 
