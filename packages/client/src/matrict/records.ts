@@ -7,6 +7,8 @@ import {
   hex,
   join,
   MAX,
+  PAY_BODY,
+  PAY_BYTES,
   POOL,
   random,
   read64,
@@ -35,13 +37,11 @@ import { selectRing } from "./ring.js";
 
 const HEADER = utf8("XMP1");
 const OUTPUT = 3584 + 4480 + 1605;
-const ATTEST = 1952 + 3309;
-const PAY_BODY = 5 + 48 + 400 + 64 + 2 * OUTPUT + 66864;
 const SIZES = [
   0,
   5 + 2 * OUTPUT + 2 * 469,
-  PAY_BODY + 2 * ATTEST,
-  PAY_BODY + 32 + 469 + 2 * ATTEST,
+  PAY_BYTES,
+  PAY_BYTES + 32 + 469,
 ];
 const header = (op: number) => join(HEADER, Uint8Array.of(op));
 const tx = (

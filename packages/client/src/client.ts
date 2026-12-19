@@ -5,7 +5,7 @@ import { BROADCAST_ENDPOINTS, duplicateTxMessage, parseBroadcastResponse } from 
 import { BlockReceiptLookup } from "./block-receipt.js";
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
 import { DEFAULT_VM_PROFILE, fixed, fixedValueText, parseInteger, type XianVmProfile } from "./numeric.js";
-import { decodeSubmittedTransaction, hashSubmittedTransaction, prepareTransaction, type PreparedTransaction } from "./transaction.js";
+import { decodeSubmittedTransaction, hashSubmittedTransaction, prepareSubmission, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 import {
   base64ToBytes,
   base64ToUtf8,
@@ -413,12 +413,14 @@ export class XianClient {
   private async requestJson(
     method: "GET" | "POST",
     url: string,
-    options?: { signal?: AbortSignal; timeoutMs?: number; rpcErrorAnswers?: boolean; body?: string }
+    options?: { signal?: AbortSignal; timeoutMs?: number; rpcErrorAnswers?: boolean; body?: string | Uint8Array<ArrayBuffer> }
   ): Promise<Record<string, unknown>> {
     return withRequestDeadline(async (signal) => {
       const response = await fetchResponse(this.fetchFn, url, {
         method,
-        headers: method === "POST" ? { "content-type": "application/json" } : undefined,
+        headers: method === "POST" ? {
+          "content-type": options?.body instanceof Uint8Array ? "application/octet-stream" : "application/json"
+        } : undefined,
         signal,
         body: options?.body
       });
@@ -1087,19 +1089,18 @@ export class XianClient {
       throw new TransactionError("mode must be one of: async, checktx, commit");
     }
 
-    const prepared = prepareTransaction(tx, this.vmProfile);
-    const submittedTx = prepared.rpcBase64;
+    const { prepared, binaryBody } = prepareSubmission(tx, this.vmProfile);
     const { nonce, chi_supplied: chiSupplied } = tx.payload;
-    const body = JSON.stringify({
-      jsonrpc: "2.0", id: 1, method: BROADCAST_ENDPOINTS[mode],
-      params: { tx: submittedTx }
+    const endpoint = BROADCAST_ENDPOINTS[mode];
+    const body = binaryBody ?? JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: endpoint, params: { tx: prepared.rpcBase64 }
     });
-
-    const data = await this.requestJson("POST", `${this.rpcUrl}/`, { rpcErrorAnswers: true, body });
+    const url = `${this.rpcUrl}/${binaryBody ? endpoint : ""}`;
+    const data = await this.requestJson("POST", url, { rpcErrorAnswers: true, body });
     const submission = parseBroadcastResponse(mode, data, { nonce, chiSupplied, txHash: prepared.txHash });
     if (submission.submitted) submission.txHash ??= prepared.txHash;
     if (mode === "commit" && submission.finalized) {
-      const receipt = this.normalizeTxLookup(data, submittedTx);
+      const receipt = this.normalizeTxLookup(data, prepared.rpcBase64);
       receipt.txHash = submission.txHash;
       submission.receipt = receipt;
       submission.message = receipt.message;

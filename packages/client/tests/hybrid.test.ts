@@ -353,3 +353,34 @@ it("hashes and restores the exact strict binary transaction, and requires a know
   expect(() => new HybridAccountSigner(old).signTransaction({payload:p})).toThrow(/policy/);
   expect(new HybridAccountSigner(old,1).signTransaction({payload:p}).metadata.tx_format).toBe("xian_account_v1");
 });
+
+it("posts the canonical pay bytes and restores the original signed call", async () => {
+  const { XianClient } = await import("../src/client.js");
+  const { MasterAccountTransitionDraft } = await import("../src/account-master.js");
+  const { decodeSubmittedTransaction } = await import("../src/transaction.js");
+  const d = MasterAccountTransitionDraft.create("local-test");
+  const record = Buffer.alloc(97241);
+  record.write("XMP1\x02");
+  const p = {sender:d.active.sender,chain_id:"local-test",contract:"con_native_shielded_pool",function:"pay",
+    nonce:0,chi_supplied:44000,kwargs:{record:record.toString("base64")}};
+  const tx = new HybridAccountSigner(d.active).signTransaction({payload:p});
+  const wire = prepareTransaction(tx);
+  const prefix = Buffer.concat([Buffer.from("XIAN\x01"), Buffer.from(tx.metadata.auth!.signature,"hex")]);
+  const expected = Buffer.concat([prefix,record,Buffer.from(canonicalAccountJson({...p,kwargs:{record:""}}))]);
+  expect(wire.rpcHex.length).toBe(expected.length * 2);
+  expect(wire.rpcHex).toBe(expected.toString("hex"));
+  expect(decodeSubmittedTransaction(expected,"xian_vm_v2")).toEqual(tx);
+  for (const bad of [Buffer.concat([prefix, Buffer.from(canonicalAccountJson(p))]),expected.subarray(0,-1),
+      Buffer.concat([prefix,record,Buffer.from(canonicalAccountJson({...p,function:"deposit",kwargs:{record:""}}))])])
+    expect(() => decodeSubmittedTransaction(bad,"xian_vm_v2")).toThrow();
+  let called = false;
+  const client = new XianClient({rpcUrl:"http://node",fetchFn:async (url,options)=>{
+    expect(String(url)).toBe("http://node/broadcast_tx_sync");
+    expect(new Headers(options?.headers).get("content-type")).toBe("application/octet-stream");
+    expect(Buffer.from(options?.body as Uint8Array).equals(expected)).toBe(true);
+    called=true;
+    return Response.json({result:{code:0,hash:wire.txHash}});
+  }});
+  await client.broadcastTx(tx,{mode:"checktx"});
+  expect(called).toBe(true);
+});
