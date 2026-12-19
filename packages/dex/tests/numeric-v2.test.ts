@@ -29,6 +29,49 @@ describe("v2 exact-input routing", () => {
       precision1: 1,
     },
   ];
+  it("uses a pair only for a plain one-hop swap on the canonical router", () => {
+    const quote = selectBestXianDexV2ExactInRoute({
+      pairs,
+      fromToken: "a",
+      toToken: "b",
+      amountIn: "1.23",
+      feeBps: 0,
+    })!;
+    const request = {
+      quote,
+      recipient: "alice",
+      slippageBps: 0,
+      allowance: "2",
+      deadline: deadlineFromNow(5),
+    };
+    const plan = planXianDexV2ExactInExecution(request);
+    expect(plan.call).toEqual({
+      contract: "con_dex",
+      function: "swapExactTokenForToken",
+      kwargs: {
+        amountIn: { __fixed__: "1.23" },
+        amountOutMin: { __fixed__: "1.74" },
+        pair: 1,
+        src: "a",
+        to: "alice",
+        deadline: request.deadline,
+      },
+    });
+    const fee = planXianDexV2ExactInExecution({
+      ...request,
+      feeOnTransferTokens: ["b"],
+    });
+    expect(fee.call.function).toBe(
+      "swapExactTokensForTokensSupportingFeeOnTransferTokens",
+    );
+    expect(fee.call.kwargs.path).toEqual([1]);
+    const custom = planXianDexV2ExactInExecution({
+      ...request,
+      routerContract: "con_other",
+    });
+    expect(custom.call.function).toBe("swapExactTokensForTokens");
+    expect(custom.call.kwargs.path).toEqual([1]);
+  });
   it("truncates source and each hop at token precision", () => {
     const quote = selectBestXianDexV2ExactInRoute({
       pairs,

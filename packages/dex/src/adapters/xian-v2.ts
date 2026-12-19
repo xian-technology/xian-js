@@ -246,15 +246,22 @@ export function planXianDexV2ExactInSwap(request: XianDexV2SwapPlanRequest) {
     request.slippageBps,
     quote.outputPrecision,
   );
+  // A custom router may expose only the path-based interface.
+  const direct =
+    router === DEFAULT_XIAN_DEX_V1_CONTRACTS.router &&
+    quote.path.length === 1 &&
+    !supportingFeeOnTransfer;
   const call: ContractCallPlan = {
     contract: router,
     function: supportingFeeOnTransfer
       ? "swapExactTokensForTokensSupportingFeeOnTransferTokens"
-      : "swapExactTokensForTokens",
+      : direct
+        ? "swapExactTokenForToken"
+        : "swapExactTokensForTokens",
     kwargs: {
       amountIn: fixed(quote.amountIn),
       amountOutMin: fixed(amountOutMin),
-      path: [...quote.path],
+      ...(direct ? { pair: quote.path[0] } : { path: [...quote.path] }),
       src: first.fromToken,
       to: request.recipient,
       deadline: request.deadline,
