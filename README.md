@@ -256,7 +256,8 @@ automatic sends until the committed nonce reaches or passes the unresolved
 nonce. Read the original transaction's receipt to confirm its outcome.
 An async broadcast acknowledgment also blocks further automatic sends until
 admission or finalization is established, because it has no CheckTx result.
-A "tx already exists in cache/mempool" response in any mode is reported as
+When the node reports `tx already exists in mempool` in the `mempool`
+codespace, the client returns
 `submitted: true, admission: "unknown"`. It uses the local transaction hash
 when the RPC omits a usable hash. With `waitForTx`, a receipt for that hash
 sets `finalized` and reports execution while admission stays unknown.

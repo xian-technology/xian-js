@@ -55,27 +55,11 @@ describe("@xian-tech/client", () => {
     await expect(client.getNonce("a".repeat(64))).resolves.toBe(7);
   });
 
-  // CometBFT refuses /genesis above 16 MiB (a genesis with migrated balances
-  // can reach that); /status names the chain the node runs.
-  it("reads the chain id from /status, once, even when /genesis is too large", async () => {
+  it("reads and caches the chain ID from /status", async () => {
     const requests: string[] = [];
     const fetchFn = vi.fn(async (input: string | URL) => {
       const url = String(input);
       requests.push(new URL(url).pathname);
-      if (url.endsWith("/genesis")) {
-        return new Response(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: -1,
-            error: {
-              code: -32603,
-              message: "Internal error",
-              data: "genesis response is large, please use the genesis_chunked API instead"
-            }
-          }),
-          { status: 500, headers: { "content-type": "application/json" } }
-        );
-      }
       if (url.endsWith("/status")) {
         return jsonResponse({ result: { node_info: { network: "xian-launch-1" } } });
       }

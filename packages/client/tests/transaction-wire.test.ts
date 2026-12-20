@@ -55,7 +55,7 @@ describe("shared canonical transaction vectors", () => {
 
 
 for (const receipt of vectors.node_receipts) {
-  it(`matches a real CometBFT receipt: ${receipt.name}`, () => {
+  it(`matches a recorded transaction receipt: ${receipt.name}`, () => {
     const rpcHex = Buffer.from(receipt.block_tx_base64, "base64").toString("ascii");
     const signed = JSON.parse(Buffer.from(rpcHex, "hex").toString("utf8"));
     const prepared = prepareTransaction(signed, "xian_vm_v1");

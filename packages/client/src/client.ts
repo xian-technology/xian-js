@@ -444,8 +444,7 @@ export class XianClient {
     path: string,
     options?: XianAbciQueryOptions
   ): Promise<Record<string, unknown>> {
-    // Comet's URI and JSON-RPC transports are equivalent. Keep large simulations
-    // out of HTTP request lines, which intermediaries commonly limit to 8 KiB.
+    // Keep large simulations out of HTTP request lines, often limited to 8 KiB.
     let data: Record<string, unknown>;
     if (path.length > 2048) {
       data = await this.requestJson("POST", this.rpcUrl, {
@@ -554,8 +553,6 @@ export class XianClient {
       return this.chainIdCache;
     }
 
-    // /status names the chain the node runs; /genesis would too, but CometBFT
-    // refuses that document above 16 MiB, which migrated balances can reach.
     const status = await this.getStatus();
     const chainId = asRecord(asRecord(status.result).node_info).network;
     if (typeof chainId !== "string" || chainId.length === 0) {

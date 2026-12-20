@@ -118,7 +118,7 @@ describe("XianClient automatic nonce reservations", () => {
       if (String(input).includes("abci_query")) return nonceResponse(networkNonce);
       observed.push(decodeBroadcast(init).payload.nonce);
       return observed.length === 1
-        ? jsonResponse({ error: { message: "Internal error", data: "tx already exists in cache" } })
+        ? jsonResponse({ result: { code: 1, codespace: "mempool", log: "tx already exists in mempool" } })
         : acceptedResponse();
     }) as typeof fetch });
 
@@ -602,18 +602,16 @@ describe("durable prepared transaction observer", () => {
     expect(nonces).toEqual([7]);
   });
 
-  // CometBFT answers a broadcast its mempool refused with HTTP 500 and a
-  // JSON-RPC error body (rpc/jsonrpc/server/http_uri_handler.go).
   function rpcRefusal(data: string): Response {
     return new Response(
-      JSON.stringify({ jsonrpc: "2.0", id: -1, error: { code: -32603, message: "Internal error", data } }),
-      { status: 500, headers: { "content-type": "application/json" } }
+      JSON.stringify({ jsonrpc: "2.0", id: -1, error: { code: -32000, message: "Node unavailable", data } }),
+      { status: 503, headers: { "content-type": "application/json" } }
     );
   }
 
   it.each([
-    "endpoint is closed while node is catching up",
-    "mempool is full: number of txs 5000 (max: 5000), total txs bytes 1 (max: 1073741824)"
+    "consensus is catching up",
+    "transaction submission queue is full"
   ])("releases the automatic nonce after a node refusal: %s", async (refusal) => {
     const sender = "a".repeat(64);
     const observed: Array<number | bigint> = [];
@@ -630,18 +628,6 @@ describe("durable prepared transaction observer", () => {
     expect(observed).toEqual([7, 7]);
   });
 
-  it("reports a duplicate refused with HTTP 500 as unresolved", async () => {
-    const sender = "a".repeat(64);
-    const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL) =>
-      String(input).includes("abci_query") ? nonceResponse(7) : rpcRefusal("tx already exists in cache")
-    ) as typeof fetch });
-
-    await expect(send(client, sender, signer(sender))).resolves.toMatchObject({
-      submitted: true, admission: "unknown", finalized: false, nonce: 7
-    });
-    await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
-  });
-
   it("still treats a non-JSON-RPC HTTP failure as a lost response", async () => {
     const sender = "a".repeat(64);
     const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL) =>
@@ -652,7 +638,7 @@ describe("durable prepared transaction observer", () => {
     await expect(send(client, sender, signer(sender))).rejects.toBeInstanceOf(NonceReservationError);
   });
 
-  it.each([200, 500])("keeps a commit-mode RPC error over HTTP %s unresolved", async (status) => {
+  it.each([200, 504])("keeps a commit-mode RPC error over HTTP %s unresolved", async (status) => {
     const sender = "a".repeat(64);
     const client = new XianClient({ rpcUrl: "http://node", fetchFn: (async (input: string | URL) =>
       String(input).includes("abci_query")

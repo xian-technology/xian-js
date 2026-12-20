@@ -76,7 +76,7 @@ describe("broadcast response and finality behavior", () => {
     ["checktx", { code: 0 }],
     ["checktx", { code: 7 }],
     ["commit", { check_tx: { code: 0 }, height: "5", tx_result: { code: 0 } }],
-    ["checktx", { code: 19, log: "tx already exists in cache" }]
+    ["checktx", { code: 1, codespace: "mempool", log: "tx already exists in mempool" }]
   ] as const)("rejects an unrelated %s reply before using it: %j", async (mode, outcome) => {
     const hash = prepareTransaction({ ...tx, payload: { ...tx.payload, nonce: 8 } }).txHash;
     const { client } = clientFor({ result: { hash, ...outcome } });
@@ -128,6 +128,7 @@ describe("broadcast response and finality behavior", () => {
     [{ code: -1 }, true, "unknown", "CheckTx outcome unavailable"],
     [{ code: 0x1_0000_0000 }, true, "unknown", "CheckTx outcome unavailable"],
     [{}, true, "unknown", "CheckTx outcome unavailable"],
+    [{ code: 1, codespace: "xian", log: "tx already exists in mempool" }, true, "rejected", "tx already exists in mempool"],
     [{ code: 1, codespace: "mempool" }, false, "unknown", undefined]
   ])("reports observed CheckTx admission for %j", async (result, submitted, admission, message) => {
     const { client } = clientFor({ result: { ...result, hash: localHash } });
@@ -270,10 +271,8 @@ describe("broadcast response and finality behavior", () => {
   });
   describe("duplicate transactions", () => {
     const duplicates = [
-      ["checktx", { result: { code: 19, log: "tx already exists in cache" } }],
-      ["async", { error: { code: -32603, message: "Internal error", data: "tx already exists in mempool" } }],
-      ["checktx", { error: { message: "tx already exists in cache" } }],
-      ["commit", { result: { check_tx: { code: 19, log: "tx already exists in cache" }, height: "0" } }]
+      ["checktx", { result: { code: 1, codespace: "mempool", log: "tx already exists in mempool" } }],
+      ["commit", { result: { check_tx: { code: 1, codespace: "mempool", log: "tx already exists in mempool" }, height: "0" } }]
     ] as const;
 
     it.each(duplicates)("reports a %s duplicate as unresolved under the local hash: %j", async (mode, data) => {
@@ -283,7 +282,7 @@ describe("broadcast response and finality behavior", () => {
       expect(submission).toMatchObject({
         submitted: true, admission: "unknown", finalized: false, txHash: localHash
       });
-      expect(String(submission.message)).toMatch(/already exists/);
+      expect(String(submission.message)).toBe("tx already exists in mempool");
       expect(wait).not.toHaveBeenCalled();
     });
 

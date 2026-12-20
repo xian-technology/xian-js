@@ -20,19 +20,14 @@ function commitOutcome(response: Record<string, unknown>) {
   return { ...checkTx, finalized: false, message };
 }
 
-const DUPLICATE_TX = /tx already exists in (?:cache|mempool)/i;
-
-/** The node's duplicate-transaction message from any broadcast mode, if present. */
+/** Duplicate submissions are node mempool responses, independent of application logs. */
 export function duplicateTxMessage(data: Record<string, unknown>): string | undefined {
-  const error = rpcFields(data.error);
   const result = rpcFields(data.result);
-  const candidates = [
-    error.data,
-    error.message,
-    result.log,
-    rpcFields(result.check_tx).log
-  ];
-  return candidates.find((value): value is string => typeof value === "string" && DUPLICATE_TX.test(value));
+  const check = "check_tx" in result ? rpcFields(result.check_tx) : result;
+  if (check.codespace === "mempool" && check.code === 1 && check.log === "tx already exists in mempool") {
+    return check.log;
+  }
+  return undefined;
 }
 
 function rpcErrorMessage(data: Record<string, unknown>): string | undefined {
@@ -68,8 +63,7 @@ export function parseBroadcastResponse(
 
   const duplicate = duplicateTxMessage(data);
   if (duplicate !== undefined) {
-    // The node cache holds these exact bytes, which proves neither admission
-    // nor execution: unresolved until a receipt for the hash settles it.
+    // A duplicate response alone cannot establish the execution outcome.
     return { ...submission, submitted: true, txHash: prepared.txHash, message: duplicate };
   }
   if ("error" in data) {

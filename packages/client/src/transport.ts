@@ -98,9 +98,8 @@ export async function fetchResponse(
 }
 
 /**
- * The JSON-RPC error answer in an HTTP error response, if its body is one:
- * CometBFT sends a refused broadcast (mempool full, catching up, duplicate
- * in cache) with HTTP 500 and a JSON-RPC error body.
+ * Read a JSON-RPC error from an HTTP error response, including the node's
+ * HTTP 503 response when the submission queue is full.
  */
 export async function readRpcErrorAnswer(
   response: Response

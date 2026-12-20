@@ -15,7 +15,7 @@ export interface PreparedTransaction {
   readonly json: string;
   /** ASCII hex of JSON on legacy wire, hex of the binary frame on compact wire. */
   readonly rpcHex: string;
-  /** JSON-RPC body encoding of the exact bytes CometBFT stores and hashes. */
+  /** JSON-RPC body encoding of the exact bytes the node stores and hashes. */
   readonly rpcBase64: string;
   readonly txHash: string;
 }

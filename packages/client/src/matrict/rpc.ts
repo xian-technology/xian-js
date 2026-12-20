@@ -238,7 +238,7 @@ export async function loadPrivatePaymentFeeCap(options: MatRiCTHistoryOptions): 
   const { value, height, key, info } = await reader.query("/get/__fee_policy");
   if (info !== "dict" || key !== btoa("__fee_policy"))
     throw Error("Unexpected fee policy RPC response");
-  // Comet encodes the int64 height as a decimal string. Local adapters may decode it.
+  // The node encodes the int64 height as a decimal string. Local adapters may decode it.
   const committedHeight = typeof height === "string" && /^[1-9][0-9]*$/.test(height) ? Number(height) : height;
   if (natural(committedHeight) < status.height)
     throw Error("Fee policy is older than the committed pool state");
