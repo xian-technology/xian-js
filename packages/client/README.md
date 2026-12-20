@@ -8,7 +8,7 @@ It includes:
 - transaction payload building, signing, and broadcast helpers
 - versioned, chain/account-bound external message signing helpers
 - raw Ed25519 primitives for transaction internals and explicit low-level use
-- websocket subscriptions for dashboard state and event streams
+- native indexed event subscriptions and dashboard state and event streams
 - the [local private native XIAN wallet and command-line engine](MATRICT.md)
 
 It does not own:
@@ -26,6 +26,7 @@ flowchart LR
   Signer["Ed25519Signer"] --> Tx
   Queries --> Node["Xian node"]
   Tx --> Node
+  Watch -->|exact indexed event filters| Node
   Watch --> Dashboard["Dashboard websocket"]
 ```
 

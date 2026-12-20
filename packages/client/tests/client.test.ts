@@ -1523,3 +1523,154 @@ it("keeps the node's execution data and presents its error as a string", async (
     success: false, execution, message: "Out of chi."
   });
 });
+
+describe("native indexed event subscriptions", () => {
+  function fixture() {
+    const sent: string[] = [];
+    const sockets: FakeSocket[] = [];
+    const client = new XianClient({
+      rpcUrl: "https://node.example/rpc/",
+      dashboardUrl: "http://dashboard.example",
+      webSocketFactory(url) {
+        const socket = new FakeSocket(url, sent);
+        sockets.push(socket);
+        return socket;
+      }
+    });
+    return { client, sockets, sent };
+  }
+
+  it("retains dashboard wildcards and uses the node for exact events without a dashboard", async () => {
+    const { client, sockets, sent } = fixture();
+    const dashboard = client.watch.events({ contract: "con_*" }, vi.fn());
+    sockets[0]!.open();
+    expect(sockets[0]!.url).toBe("ws://dashboard.example/ws");
+    expect(JSON.parse(sent[0]!)).toEqual({ action: "subscribe", type: "event", contract: "con_*" });
+    await dashboard.unsubscribe();
+    const node = new XianClient({
+      rpcUrl: "http://node.example",
+      webSocketFactory(url) {
+        const socket = new FakeSocket(url, sent);
+        sockets.push(socket);
+        return socket;
+      }
+    });
+    const direct = node.watch.events({ contract: "currency", event: "Transfer" }, vi.fn());
+    sockets[1]!.open();
+    expect(sockets[1]!.url).toBe("ws://node.example/websocket");
+    expect(JSON.parse(sent[1]!).params.query).toBe(
+      "xian.event='Tx' AND Transfer.contract='currency'"
+    );
+    await direct.unsubscribe();
+  });
+
+  it("requests exact matches from RPC and emits only the selected receipt events", async () => {
+    const { client, sockets, sent } = fixture();
+    const listener = vi.fn();
+    const onError = vi.fn();
+    const sub = client.watch.events(
+      { contract: "currency", event: "Transfer", filters: { to: "bob" } },
+      listener,
+      { onError }
+    );
+    const socket = sockets[0]!;
+    expect(socket.url).toBe("wss://node.example/rpc/websocket");
+    socket.open();
+    const request = JSON.parse(sent[0]!);
+    expect(request).toMatchObject({
+      jsonrpc: "2.0",
+      method: "subscribe",
+      params: {
+        query: "xian.event='Tx' AND Transfer.contract='currency' AND Transfer.to='bob'"
+      }
+    });
+    const reply = (result: unknown) => socket.message(JSON.stringify({ id: request.id, result }));
+    await reply({});
+    const events = [
+      { type: "StateChange", attributes: [] },
+      ...["eve", "bob", "bob"].map((to) => ({
+        type: "Transfer",
+        attributes: [
+          { key: "contract", value: "currency", index: true },
+          { key: "signer", value: "alice", index: true },
+          { key: "caller", value: "alice", index: true },
+          { key: "to", value: to, index: true },
+          { key: "amount", value: "1", index: false }
+        ]
+      }))
+    ];
+    const transaction = (matchedEventIndexes?: unknown) => ({
+      data: {
+        type: "xian/event/Tx",
+        value: {
+          TxResult: { matchedEventIndexes, result: { events } }
+        }
+      }
+    });
+    await reply(transaction([1, 2]));
+    const hit = {
+      type: "contract_event",
+      contract: "currency",
+      event: "Transfer",
+      caller: "alice",
+      signer: "alice",
+      data: { to: "bob", amount: "1" }
+    };
+    expect(listener.mock.calls).toEqual([[hit], [hit]]);
+    expect(onError).not.toHaveBeenCalled();
+    await reply(transaction());
+    await reply(transaction([3]));
+    await socket.message(JSON.stringify({ id: request.id, error: { message: "invalid query" } }));
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(3));
+    expect(listener).toHaveBeenCalledTimes(2);
+    await sub.unsubscribe();
+    expect(socket.closeCalls).toBe(1);
+  });
+
+  it("preserves exact quoted values, custom field names, booleans and integers on reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, sockets, sent } = fixture();
+      const sub = client.watch.events(
+        {
+          contract: "demo",
+          event: "New Order",
+          filters: { contract: "a' AND x\\b", "a.b": true, code: 42n }
+        },
+        vi.fn()
+      );
+      sockets[0]!.open();
+      sockets[0]!.onclose?.({} as CloseEvent);
+      vi.advanceTimersByTime(501);
+      sockets[1]!.open();
+      expect(sent[1]).toBe(sent[0]);
+      expect(JSON.parse(sent[0]!).params.query).toBe(
+        "xian.event='Tx' AND 'New Order'.contract='demo' AND 'New Order'.'contract'='a\\' AND x\\\\b' AND 'New Order'.'a.b'='True' AND 'New Order'.code='42'"
+      );
+      await sub.unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects ambiguous or invalid filters before connecting", () => {
+    const { client, sockets } = fixture();
+    for (const filters of [
+      { "": 1 },
+      { a: 1, b: 2, c: 3, d: 4 },
+      { v: 1.2 },
+      { v: Number.MAX_SAFE_INTEGER + 1 },
+      { v: null },
+      [],
+      { v: "a".repeat(33000) }
+    ]) {
+      expect(() =>
+        client.watch.events({ contract: "demo", event: "Test", filters: filters as never }, vi.fn())
+      ).toThrow();
+    }
+    expect(() =>
+      client.watch.events({ contract: "demo", filters: { to: "alice" } }, vi.fn())
+    ).toThrow();
+    expect(sockets).toHaveLength(0);
+  });
+});

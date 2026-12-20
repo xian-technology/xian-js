@@ -376,6 +376,22 @@ owner-side recovery method, not a provider request exposed to dapps.
 `ProviderBackedXianSigner` delegates canonical transaction payloads through
 `xian_signTransaction`. It does not expose a raw provider message-signing mode.
 
+Subscribe to incoming transfers directly on the node. Include up to three
+exact indexed parameters in `filters`. The client delivers each matching
+event separately, even in a transaction with multiple transfers.
+
+```ts
+const payments = client.watch.events(
+  { contract: "currency", event: "Transfer", filters: { to: signer.address } },
+  (message) => console.log(message.data?.amount),
+  { onError: console.error }
+);
+```
+
+Call `await payments.unsubscribe()` when finished. Live subscriptions do
+not replay missed events. The dashboard remains available for name patterns
+when `dashboardUrl` is set and `filters` is omitted.
+
 Subscribe to dashboard websocket streams. Watchers use the global
 `WebSocket` or the client's `webSocketFactory` option. RPC calls work
 without either.

@@ -1,4 +1,5 @@
 import { TransportError } from "./errors.js";
+import { nativeSubscription } from "./event-filters.js";
 import type {
   WatchSubscription,
   XianBlockMessage,
@@ -13,6 +14,7 @@ import type {
 } from "./types.js";
 
 interface WatchApiOptions {
+  rpcUrl?: string;
   dashboardUrl?: string;
   webSocketFactory?: XianWebSocketFactory;
 }
@@ -21,6 +23,7 @@ interface ManagedSubscriptionOptions<TMessage> {
   url: string;
   webSocketFactory: XianWebSocketFactory;
   subscribeMessage?: Record<string, unknown>;
+  decode?(message: unknown): unknown[];
   shouldHandle(message: unknown): message is TMessage;
   onMessage(message: TMessage): void | Promise<void>;
   /** Optional callback for malformed/unparseable messages. */
@@ -122,8 +125,9 @@ class ManagedSubscription<TMessage> implements WatchSubscription {
     if (this.options.subscribeMessage && isRecord(parsed) && parsed.status === "error" && typeof parsed.message === "string") {
       throw new TransportError(parsed.message);
     }
-    if (this.options.shouldHandle(parsed)) {
-      await this.options.onMessage(parsed);
+    for (const message of this.options.decode?.(parsed) ?? [parsed]) {
+      if (this.socket !== socket) return;
+      if (this.options.shouldHandle(message)) await this.options.onMessage(message);
     }
   }
 
@@ -167,12 +171,13 @@ function isContractEventMessage(value: unknown): value is XianContractEventMessa
 export class WatchApi {
   constructor(private readonly options: WatchApiOptions) {}
 
-  private socketUrl(): string {
-    if (!this.options.dashboardUrl) {
-      throw new TransportError("dashboardUrl is required for websocket subscriptions");
+  private socketUrl(native: boolean): string {
+    const base = native ? this.options.rpcUrl : this.options.dashboardUrl;
+    if (!base) {
+      throw new TransportError((native ? "rpcUrl" : "dashboardUrl") + " is required for websocket subscriptions");
     }
-    const url = new URL(this.options.dashboardUrl);
-    url.pathname = `${url.pathname.replace(/\/+$/, "")}/ws`;
+    const url = new URL(base);
+    url.pathname = url.pathname.replace(/\/+$/, "") + (native ? "/websocket" : "/ws");
     url.hash = "";
     if (url.protocol === "http:") {
       url.protocol = "ws:";
@@ -183,10 +188,11 @@ export class WatchApi {
   }
 
   private subscribe<T>(
-    options: Omit<ManagedSubscriptionOptions<T>, "url" | "webSocketFactory">
+    options: Omit<ManagedSubscriptionOptions<T>, "url" | "webSocketFactory">,
+    native = false
   ): WatchSubscription {
     return new ManagedSubscription({
-      url: this.socketUrl(),
+      url: this.socketUrl(native),
       webSocketFactory: ensureWebSocketFactory(this.options.webSocketFactory),
       ...options
     });
@@ -238,6 +244,14 @@ export class WatchApi {
     listener: (message: XianContractEventMessage) => void | Promise<void>,
     options?: XianWatchOptions
   ): WatchSubscription {
+    if (filter.filters !== undefined || !this.options.dashboardUrl) {
+      return this.subscribe({
+        ...nativeSubscription(filter),
+        shouldHandle: isContractEventMessage,
+        onMessage: listener,
+        onError: options?.onError
+      }, true);
+    }
     return this.subscribe({
       subscribeMessage: {
         action: "subscribe",

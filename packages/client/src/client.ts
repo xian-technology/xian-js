@@ -405,6 +405,7 @@ export class XianClient {
     this.requestTimeoutMs =
       options.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.watch = new WatchApi({
+      rpcUrl: this.rpcUrl,
       dashboardUrl: options.dashboardUrl,
       webSocketFactory: options.webSocketFactory
     });
