@@ -604,7 +604,16 @@ export class XianClient {
     if (value == null || value === EMPTY_ABCI_VALUE) {
       return 0;
     }
-    return parseXianNumber(base64ToUtf8(String(value)));
+    let text = "";
+    try {
+      text = base64ToUtf8(String(value));
+    } catch {
+      // Refused below with the other malformed answers.
+    }
+    if (!/^(?:0|[1-9]\d*)$/.test(text)) {
+      throw new AbciError("Malformed nonce response", { path: `/get_next_nonce/${address}` });
+    }
+    return parseXianNumber(text);
   }
 
   async getState(contract: string, variable: string, keys: string[] = []): Promise<unknown> {

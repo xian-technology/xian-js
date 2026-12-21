@@ -1,4 +1,5 @@
 import { RpcError } from "./errors.js";
+import { fixed, fixedValueText } from "./numeric.js";
 import type { XianContractEventMessage, XianWatchEventFilter } from "./types.js";
 
 function quote(text: string): string {
@@ -15,7 +16,11 @@ function literal(value: unknown): string {
   if (typeof value === "boolean") return value ? "'True'" : "'False'";
   if (typeof value === "string" || typeof value === "bigint" || Number.isSafeInteger(value))
     return quote(String(value));
-  throw new TypeError("expected indexed attribute text, safe integer, bigint or boolean");
+  // The node indexes decimals by their canonical plain text.
+  const decimal = fixedValueText(value);
+  if (decimal !== undefined && Object.keys(value as object).length === 1)
+    return quote(fixed(decimal).__fixed__);
+  throw new TypeError("expected indexed attribute text, safe integer, bigint, boolean or fixed decimal");
 }
 
 export function nativeSubscription({ contract, event, filters = {} }: XianWatchEventFilter) {

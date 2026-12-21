@@ -7,9 +7,11 @@ import {
   hexToBytes
 } from "../src/encoding";
 import {
+  AbciError,
   Ed25519Signer,
   RpcError,
-  XianClient
+  XianClient,
+  fixed
 } from "../src/index";
 import { BlockReceiptLookup } from "../src/block-receipt";
 import type { XianWebSocketLike } from "../src/types";
@@ -54,6 +56,27 @@ describe("@xian-tech/client", () => {
     await expect(client.getChainId()).resolves.toBe("xian-local");
     await expect(client.getNonce("a".repeat(64))).resolves.toBe(7);
   });
+
+  it.each([null, "AA=="])("reads an absent nonce answer %j as zero", async (value) => {
+    const fetchFn = vi.fn(async () => jsonResponse({
+      result: { response: { code: 0, value } }
+    })) as typeof fetch;
+    const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657", fetchFn });
+    await expect(client.getNonce("a".repeat(64))).resolves.toBe(0);
+  });
+
+  it.each([
+    ...["-5", "0x10", " 7 ", "1.5", "07", "", "1e3"].map(encodeBase64Utf8), "!!!", 7
+  ])(
+    "refuses the noncanonical nonce answer %j",
+    async (value) => {
+      const fetchFn = vi.fn(async () => jsonResponse({
+        result: { response: { code: 0, value } }
+      })) as typeof fetch;
+      const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657", fetchFn });
+      await expect(client.getNonce("a".repeat(64))).rejects.toThrow(AbciError);
+    }
+  );
 
   it("reads and caches the chain ID from /status", async () => {
     const requests: string[] = [];
@@ -1653,6 +1676,19 @@ describe("native indexed event subscriptions", () => {
     }
   });
 
+  it("matches indexed decimals by their canonical text, like xian-py", () => {
+    const { client, sockets, sent } = fixture();
+    const sub = client.watch.events(
+      { contract: "demo", event: "Fill", filters: { price: fixed("1.50"), size: fixed("2E+3") } },
+      vi.fn()
+    );
+    sockets[0]!.open();
+    expect(JSON.parse(sent[0]!).params.query).toBe(
+      "xian.event='Tx' AND Fill.contract='demo' AND Fill.price='1.5' AND Fill.size='2000'"
+    );
+    void sub.unsubscribe();
+  });
+
   it("rejects ambiguous or invalid filters before connecting", () => {
     const { client, sockets } = fixture();
     for (const filters of [
@@ -1661,6 +1697,7 @@ describe("native indexed event subscriptions", () => {
       { v: 1.2 },
       { v: Number.MAX_SAFE_INTEGER + 1 },
       { v: null },
+      { v: { __fixed__: "1.5", extra: true } },
       [],
       { v: "a".repeat(33000) }
     ]) {

@@ -345,7 +345,7 @@ export interface XianWatchEventFilter {
   contract: string;
   event?: string;
   /** Exact indexed fields on the same event. Uses RPC /websocket and requires event. */
-  filters?: Readonly<Record<string, string | boolean | number | bigint>>;
+  filters?: Readonly<Record<string, string | boolean | number | bigint | { __fixed__: string }>>;
 }
 
 export interface XianWatchOptions {
