@@ -112,10 +112,11 @@ export async function readRpcErrorAnswer(
   response: Response, url: string, limit: number = MAX_RESPONSE_BYTES
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const body: unknown = JSON.parse(new TextDecoder().decode(await readLimitedBody(response, url, limit)));
-    const error = (body as { error?: unknown } | null)?.error;
-    return typeof error === "object" && error !== null ? (body as Record<string, unknown>) : undefined;
-  } catch {
+    const body = await readJsonResponse(response, url, undefined, limit);
+    asRecord(body.error);
+    return body;
+  } catch (error) {
+    if (error instanceof ResponseTooLargeError) throw error;
     return undefined;
   }
 }

@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MAX_RESPONSE_BYTES, ResponseTooLargeError, TransportError, XianClient } from "../src/index";
-import { readLimitedBody } from "../src/transport";
+import { readLimitedBody, readRpcErrorAnswer } from "../src/transport";
 
 // A hostile node must not make the SDK buffer an unbounded body, whether or not
 // it declares a Content-Length.
@@ -46,6 +46,9 @@ beforeAll(async () => {
       const body = JSON.stringify({ result: { node_info: { network: "xian-local-1" } } });
       for (let index = 0; index < body.length; index += 4) response.write(body.slice(index, index + 4));
       response.end();
+    } else if (path.startsWith("/busy/")) {
+      response.writeHead(503, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "submission queue full" } }));
     } else if (exact) {
       const body = paddedJson(Number(exact[1]));
       response.writeHead(200, { "content-type": "application/json", "content-length": body.length });
@@ -85,6 +88,18 @@ describe("RPC response-size limit", () => {
     await expect(over.getStatus()).rejects.toThrow(ResponseTooLargeError);
     await expect(over.getStatus()).rejects.toThrow("exceeds the 4096-byte limit");
   });
+
+  it("preserves the size error when reading an HTTP error as a JSON-RPC answer", async () => {
+    await expect(client("/busy", 8).getTx("01")).rejects.toThrow(ResponseTooLargeError);
+    await expect(client("/busy", 128).getTx("01")).rejects.toThrow("submission queue full");
+  });
+
+  it.each(["null", "busy", '{"error":null}', '{"error":[]}', '{"error":"busy"}'])(
+    "leaves a malformed RPC error to HTTP handling (%s)", async (body) => {
+      const response = new Response(body, { status: 503 });
+      await expect(readRpcErrorAnswer(response, "http://node")).resolves.toBeUndefined();
+    }
+  );
 
   it("stops reading an endless chunked body at the limit", async () => {
     written.length = 0;
