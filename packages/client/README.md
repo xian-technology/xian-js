@@ -90,6 +90,9 @@ network's transition fee and call `vault.submit(draft, "create")`. The vault
 persists the candidate before broadcasting. Call `reconcile(sender)` to check
 the committed record. Use `HybridAccountSigner` or `vault.sign` for regular
 transactions through the existing client, nonce, and broadcast interfaces.
+`signer.signContractProof(contract, message)` signs a contract proof, such as
+an XSC-002 permit message, for `crypto.verify_account` in exactly that contract
+(signing role `contract_proof`); `verifyContractProof` checks one off chain.
 
 Existing addresses can enroll while a version-1 registry allows migration.
 Version 2 accepts native creation, rotation and recovery and requires both

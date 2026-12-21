@@ -156,22 +156,23 @@ export function accountAddress(record: AccountRecord): string {
     bytes(r.recovery.ed25519, 32), bytes(r.recovery.ml_dsa_65, 1952))));
 }
 
-function payloadBytes(payload: XianTxPayload): Uint8Array {
-  const message = utf8(encodeRuntime(payload));
+const ROLES = ["transaction", "authority", "new_active", "new_recovery", "contract_proof"];
+function lengthFramed(message: Uint8Array): Uint8Array {
   if (!message.length || message.length > 131072)
     throw new Error("account payload exceeds limit");
   return concatBytes(be(BigInt(message.length), 4), message);
 }
+function payloadBytes(payload: XianTxPayload): Uint8Array {
+  return lengthFramed(utf8(encodeRuntime(payload)));
+}
+/** The signed account transcript; the VM's `verify_account_proof` builds the same bytes. */
 function transcript(
   keys: HybridPublicKeys,
   epoch: number | bigint,
-  payload: XianTxPayload,
+  message: Uint8Array,
   role: string,
 ): Uint8Array {
-  if (
-    !["transaction", "authority", "new_active", "new_recovery"].includes(role)
-  )
-    throw new Error("invalid role");
+  if (!ROLES.includes(role)) throw new Error("invalid role");
   return concatBytes(
     utf8("XIAN-ACCOUNT-TX\0"),
     new Uint8Array([1, 1, role.length]),
@@ -179,8 +180,74 @@ function transcript(
     be(uint(epoch), 8),
     bytes(keys.ed25519, 32),
     bytes(keys.ml_dsa_65, 1952),
-    payloadBytes(payload),
+    lengthFramed(message),
   );
+}
+function frameHead(epoch: number | bigint): Uint8Array {
+  return concatBytes(utf8("XIAN-ACCOUNT-AUTH\0"), new Uint8Array([1, 1]), be(uint(epoch), 8));
+}
+function signProof(
+  keys: HybridPublicKeys,
+  secret: HybridSecretKeys,
+  epoch: number | bigint,
+  message: Uint8Array,
+  role: string,
+): string {
+  publicKeys(keys);
+  checkSecret(secret, keys);
+  const msg = transcript(keys, epoch, message, role);
+  const sig = hex(concatBytes(
+    frameHead(epoch),
+    ed25519.sign(msg, bytes(secret.ed25519_seed, 32)),
+    ml_dsa65.sign(msg, expandPqSecret(secret)),
+  ));
+  if (!verifyProof(keys, epoch, message, sig, role))
+    throw new Error("account signature self-check failed");
+  return sig;
+}
+function verifyProof(
+  keys: HybridPublicKeys,
+  epoch: number | bigint,
+  message: Uint8Array,
+  signature: string,
+  role: string,
+): boolean {
+  try {
+    publicKeys(keys);
+    const sig = bytes(signature, 3401),
+      head = frameHead(epoch);
+    if (hex(sig.subarray(0, head.length)) !== hex(head)) return false;
+    const msg = transcript(keys, epoch, message, role);
+    return (
+      verifyEd25519Bytes(bytes(keys.ed25519, 32), msg, sig.subarray(head.length, head.length + 64)) &&
+      ml_dsa65.verify(sig.subarray(head.length + 64), msg, bytes(keys.ml_dsa_65, 1952))
+    );
+  } catch {
+    return false;
+  }
+}
+/**
+ * What `crypto.verify_account(owner, message, signature)` checks inside `contract`:
+ * `u8 contract length | contract | owner (32 bytes) | message`, signed with role `contract_proof`.
+ */
+function contractProofPayload(contract: string, owner: string, message: string): Uint8Array {
+  const name = typeof contract === "string" ? utf8(contract) : new Uint8Array();
+  if (!name.length || name.length > 255) throw new Error("invalid contract name");
+  return concatBytes(new Uint8Array([name.length]), name, bytes(owner, 32), utf8(message));
+}
+export function verifyContractProof(
+  keys: HybridPublicKeys,
+  epoch: number | bigint,
+  contract: string,
+  owner: string,
+  message: string,
+  signature: string,
+): boolean {
+  try {
+    return verifyProof(keys, epoch, contractProofPayload(contract, owner, message), signature, "contract_proof");
+  } catch {
+    return false;
+  }
 }
 export function signAccountAuthorization(
   keys: HybridPublicKeys,
@@ -189,19 +256,7 @@ export function signAccountAuthorization(
   payload: XianTxPayload,
   role = "transaction",
 ): string {
-  publicKeys(keys);
-  checkSecret(secret, keys);
-  const msg = transcript(keys, epoch, payload, role);
-  const sig = concatBytes(
-    utf8("XIAN-ACCOUNT-AUTH\0"),
-    new Uint8Array([1, 1]),
-    be(uint(epoch), 8),
-    ed25519.sign(msg, bytes(secret.ed25519_seed, 32)),
-    ml_dsa65.sign(msg, expandPqSecret(secret)),
-  );
-  if (!verifyAccountAuthorization(keys, epoch, payload, hex(sig), role))
-    throw new Error("account signature self-check failed");
-  return hex(sig);
+  return signProof(keys, secret, epoch, utf8(encodeRuntime(payload)), role);
 }
 export function verifyAccountAuthorization(
   keys: HybridPublicKeys,
@@ -211,23 +266,7 @@ export function verifyAccountAuthorization(
   role = "transaction",
 ): boolean {
   try {
-    publicKeys(keys);
-    const sig = bytes(signature, 3401),
-      head = concatBytes(
-        utf8("XIAN-ACCOUNT-AUTH\0"),
-        new Uint8Array([1, 1]),
-        be(uint(epoch), 8),
-      );
-    if (hex(sig.subarray(0, head.length)) !== hex(head)) return false;
-    const msg = transcript(keys, epoch, payload, role);
-    return (
-      verifyEd25519Bytes(bytes(keys.ed25519, 32), msg, sig.subarray(head.length, head.length + 64)) &&
-      ml_dsa65.verify(
-        sig.subarray(head.length + 64),
-        msg,
-        bytes(keys.ml_dsa_65, 1952),
-      )
-    );
+    return verifyProof(keys, epoch, utf8(encodeRuntime(payload)), signature, role);
   } catch {
     return false;
   }
@@ -357,6 +396,13 @@ export class HybridAccountSigner implements XianSigner {
   signMessage(): never {
     throw new Error(
       "hybrid account message signing is not supported by the legacy message protocol",
+    );
+  }
+  /** A contract proof (for example an XSC-002 permit) for `crypto.verify_account` in `contract`. */
+  signContractProof(contract: string, message: string): string {
+    const b = this.backup;
+    return signProof(
+      b.record.active, b.secret, b.record.epoch, contractProofPayload(contract, b.sender, message), "contract_proof",
     );
   }
   signTransaction(tx: XianUnsignedTransaction): XianSignedTransaction {
