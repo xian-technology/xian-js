@@ -96,6 +96,26 @@ transactions through the existing client, nonce, and broadcast interfaces.
 `signer.signContractProof(contract, message)` signs a contract proof, such as
 an XSC-002 permit message, for `crypto.verify_account` in exactly that contract
 (signing role `contract_proof`); `verifyContractProof` checks one off chain.
+`signer.signWalletApproval(proposalId)` approves one wallet proposal digest
+with its own signing role, `wallet_approval`, and `verifyWalletApproval`
+checks one, as `xian-wallet-cli` does.
+
+`constructPermitMessage(terms)` builds the XSC-002 permit message byte for byte
+as xian-py's `construct_permit_message` does (shared vectors in
+`tests/fixtures/permit-messages.json`). `signer.signPermit(terms)` builds and
+signs it for the signer's chain and account:
+
+```ts
+const owner = signer.getAddress();
+const nonce = BigInt(((await client.getState(token, "permit_nonces", [owner])) as number | bigint | null) ?? 0);
+const terms = { tokenContract: token, spender: "con_dex", value: "2.5", deadline: "2099-01-01 00:00:00", nonce };
+const signature = signer.signPermit(terms);
+// Send { owner, spender, amount: terms.value, deadline, nonce, signature } to `permit` on the token.
+```
+
+The amount is decimal text, a `bigint` or a `fixed(...)` value; the deadline
+is canonical UTC `YYYY-MM-DD HH:MM:SS` text or a `Date`. Floats, other
+deadline spellings and unpaired surrogates are refused.
 
 Existing addresses can enroll while a version-1 registry allows migration.
 Version 2 accepts native creation, rotation and recovery and requires both

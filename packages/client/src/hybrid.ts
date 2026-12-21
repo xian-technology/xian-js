@@ -7,6 +7,7 @@ import { gcm } from "@noble/ciphers/aes.js";
 import { deriveBackupKey, requireBackupPassword } from "./backup-key.js";
 import { sha3_256 } from "@noble/hashes/sha3.js";
 import { assertUnicode, compareUnicodeCodePoints } from "./runtime-wire.js";
+import { constructPermitMessage, type PermitTerms } from "./permits.js";
 import { randomBytes, concatBytes } from "@noble/hashes/utils.js";
 import {
   bytesToHex as hex,
@@ -156,7 +157,7 @@ export function accountAddress(record: AccountRecord): string {
     bytes(r.recovery.ed25519, 32), bytes(r.recovery.ml_dsa_65, 1952))));
 }
 
-const ROLES = ["transaction", "authority", "new_active", "new_recovery", "contract_proof"];
+const ROLES = ["transaction", "authority", "new_active", "new_recovery", "contract_proof", "wallet_approval"];
 function lengthFramed(message: Uint8Array): Uint8Array {
   if (!message.length || message.length > 131072)
     throw new Error("account payload exceeds limit");
@@ -245,6 +246,24 @@ export function verifyContractProof(
 ): boolean {
   try {
     return verifyProof(keys, epoch, contractProofPayload(contract, owner, message), signature, "contract_proof");
+  } catch {
+    return false;
+  }
+}
+/** The 32 digest bytes of one wallet proposal (canonical uppercase hex), signed with role `wallet_approval`. */
+function walletApprovalPayload(proposalId: string): Uint8Array {
+  if (typeof proposalId !== "string" || !/^[0-9A-F]{64}$/.test(proposalId))
+    throw new Error("expected a canonical wallet proposal ID");
+  return bytes(proposalId.toLowerCase(), 32);
+}
+export function verifyWalletApproval(
+  keys: HybridPublicKeys,
+  epoch: number | bigint,
+  proposalId: string,
+  signature: string,
+): boolean {
+  try {
+    return verifyProof(keys, epoch, walletApprovalPayload(proposalId), signature, "wallet_approval");
   } catch {
     return false;
   }
@@ -404,6 +423,19 @@ export class HybridAccountSigner implements XianSigner {
     return signProof(
       b.record.active, b.secret, b.record.epoch, contractProofPayload(contract, b.sender, message), "contract_proof",
     );
+  }
+  /** An XSC-002 permit by this account on its chain, verified by `permit` in `terms.tokenContract`. */
+  signPermit(terms: Omit<PermitTerms, "chainId" | "owner">): string {
+    if (!terms.spender || !terms.tokenContract) throw new Error("permit requires a token and spender");
+    const b = this.backup;
+    return this.signContractProof(
+      terms.tokenContract, constructPermitMessage({ ...terms, chainId: b.chain_id, owner: b.sender }),
+    );
+  }
+  /** Approve exactly one wallet proposal digest, as `xian-wallet-cli approve` does. */
+  signWalletApproval(proposalId: string): string {
+    const b = this.backup;
+    return signProof(b.record.active, b.secret, b.record.epoch, walletApprovalPayload(proposalId), "wallet_approval");
   }
   signTransaction(tx: XianUnsignedTransaction): XianSignedTransaction {
     const b = this.backup;
