@@ -153,3 +153,26 @@ it("reads the live paid cap from the scoped validator and rejects invalid or sta
   await expect(cap(validator({}, {}, app_hash, paid, 3))).rejects.toThrow();
   await expect(cap(validator({ pool_id: "ff".repeat(32) }))).rejects.toThrow();
 });
+
+it("refuses an endless pool RPC body at the response limit", async () => {
+  const { ResponseTooLargeError } = await import("../src/errors.js");
+  let pulled = 0;
+  const endless: typeof fetch = async () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(new Uint8Array(1024 * 1024).fill(0x20));
+        },
+      }),
+    );
+  await expect(
+    loadPrivatePaymentFeeCap({
+      rpcUrl: "http://127.0.0.1:26657",
+      scope,
+      trust: { mode: "trusted_validating_node", first_block_hash },
+      fetch: endless,
+    }),
+  ).rejects.toThrow(ResponseTooLargeError);
+  expect(pulled).toBeLessThan(40);
+});

@@ -1,7 +1,7 @@
 export { CHI_ESTIMATE_MARGIN, MAX_TX_CHI, chiToSupply } from "./chi.js";
 export { normalizeXianRecipient } from "./recipient.js";
 export { compileContractArtifacts } from "./compiler.js";
-export { XianClient, ContractClient, TokenClient } from "./client.js";
+export { XianClient, ContractClient, TokenClient, MAX_RESPONSE_BYTES } from "./client.js";
 export {
   Ed25519Signer,
   XIAN_SIGNED_MESSAGE_VERSION,
@@ -27,6 +27,7 @@ export {
 export {
   AbciError,
   NonceReservationError,
+  ResponseTooLargeError,
   RpcError,
   SimulationError,
   TransactionError,

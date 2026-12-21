@@ -1,4 +1,4 @@
-import { withRequestDeadline } from "../transport.js";
+import { MAX_RESPONSE_BYTES, readLimitedBody, withRequestDeadline } from "../transport.js";
 import { base64ToUtf8 } from "../encoding.js";
 import { fixedHex, scopeBytes } from "./bytes.js";
 import type { MatRiCTScope, MatRiCTHistory } from "./types.js";
@@ -128,7 +128,10 @@ class PoolReader {
           signal,
         });
         if (!r.ok) throw Error("trusted validator request failed");
-        const body = object(await r.json());
+        const text = new TextDecoder().decode(
+          await readLimitedBody(r, this.url, MAX_RESPONSE_BYTES),
+        );
+        const body = object(JSON.parse(text));
         if (body.error || body.id !== 1)
           throw Error("trusted validator rejected " + method);
         return object(body.result);

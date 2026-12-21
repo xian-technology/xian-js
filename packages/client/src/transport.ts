@@ -1,5 +1,12 @@
 import { asRecord } from "./rpc-response.js";
-import { TransportError } from "./errors.js";
+import { ResponseTooLargeError, TransportError } from "./errors.js";
+
+/**
+ * Default cap on an RPC/HTTP response body. A hostile node must not make the
+ * SDK buffer an unbounded body; 32 MiB leaves room for the largest legitimate
+ * answer (a full 8 MiB block is about 10.7 MiB of base64 in /block).
+ */
+export const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
 /**
  * Combine a caller-provided AbortSignal with a timeout-backed internal
@@ -102,10 +109,10 @@ export async function fetchResponse(
  * HTTP 503 response when the submission queue is full.
  */
 export async function readRpcErrorAnswer(
-  response: Response
+  response: Response, url: string, limit: number = MAX_RESPONSE_BYTES
 ): Promise<Record<string, unknown> | undefined> {
   try {
-    const body: unknown = await response.json();
+    const body: unknown = JSON.parse(new TextDecoder().decode(await readLimitedBody(response, url, limit)));
     const error = (body as { error?: unknown } | null)?.error;
     return typeof error === "object" && error !== null ? (body as Record<string, unknown>) : undefined;
   } catch {
@@ -113,13 +120,49 @@ export async function readRpcErrorAnswer(
   }
 }
 
+/**
+ * Read a response body, refusing it as soon as it passes `limit` bytes: a
+ * declared Content-Length over the limit before reading, a chunked or
+ * undeclared body by cancelling the stream at the limit.
+ */
+export async function readLimitedBody(
+  response: Response, url: string, limit: number
+): Promise<Uint8Array> {
+  // Number(null) is 0: a missing length never trips the early check.
+  if (Number(response.headers.get("content-length")) > limit) {
+    await response.body?.cancel();
+    throw new ResponseTooLargeError(limit, url);
+  }
+  if (!response.body) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) break;
+    size += next.value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      throw new ResponseTooLargeError(limit, url);
+    }
+    chunks.push(next.value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const part of chunks) {
+    body.set(part, offset);
+    offset += part.byteLength;
+  }
+  return body;
+}
+
 export async function readJsonResponse(
-  response: Response, url: string, signal: AbortSignal | undefined
+  response: Response, url: string, signal: AbortSignal | undefined, limit: number = MAX_RESPONSE_BYTES
 ): Promise<Record<string, unknown>> {
   try {
-    return asRecord(await response.json());
+    return asRecord(JSON.parse(new TextDecoder().decode(await readLimitedBody(response, url, limit))));
   } catch (error) {
-    if (signal?.aborted) throw error;
+    if (signal?.aborted || error instanceof ResponseTooLargeError) throw error;
     throw new TransportError(`invalid JSON response from ${url}`, { cause: error });
   }
 }

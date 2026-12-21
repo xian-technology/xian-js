@@ -1,6 +1,6 @@
 import { transactionFailureReason } from "@xian-tech/types";
 
-import { fetchResponse, readJsonResponse, readRpcErrorAnswer, withRequestDeadline } from "./transport.js";
+import { fetchResponse, MAX_RESPONSE_BYTES, readJsonResponse, readRpcErrorAnswer, withRequestDeadline } from "./transport.js";
 import { BROADCAST_ENDPOINTS, duplicateTxMessage, parseBroadcastResponse } from "./broadcast.js";
 import { BlockReceiptLookup } from "./block-receipt.js";
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
@@ -59,7 +59,7 @@ import type {
   XianUnsignedTransaction
 } from "./types.js";
 
-export { mergeAbortSignals } from "./transport.js";
+export { MAX_RESPONSE_BYTES, mergeAbortSignals } from "./transport.js";
 
 const EMPTY_ABCI_VALUE = "AA==";
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -388,6 +388,7 @@ export class XianClient {
 
   private readonly fetchFn: typeof fetch;
   private readonly requestTimeoutMs: number;
+  private readonly maxResponseBytes: number;
   private readonly nonceReservations = new NonceReservationManager();
   private chainIdCache?: string;
 
@@ -404,6 +405,7 @@ export class XianClient {
     this.fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis);
     this.requestTimeoutMs =
       options.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
     this.watch = new WatchApi({
       rpcUrl: this.rpcUrl,
       dashboardUrl: options.dashboardUrl,
@@ -426,9 +428,9 @@ export class XianClient {
         body: options?.body
       });
       if (response.ok) {
-        return readJsonResponse(response, url, signal);
+        return readJsonResponse(response, url, signal, this.maxResponseBytes);
       }
-      const answer = options?.rpcErrorAnswers ? await readRpcErrorAnswer(response) : undefined;
+      const answer = options?.rpcErrorAnswers ? await readRpcErrorAnswer(response, url, this.maxResponseBytes) : undefined;
       if (answer === undefined) {
         throw new TransportError(`${method} ${url} returned ${response.status}`);
       }

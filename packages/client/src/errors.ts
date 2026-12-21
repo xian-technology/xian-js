@@ -7,6 +7,16 @@ export class XianClientError extends Error {
 
 export class TransportError extends XianClientError {}
 
+/** The response body passed the caller's size limit; it was not read in full. */
+export class ResponseTooLargeError extends TransportError {
+  readonly limit: number;
+
+  constructor(limit: number, url: string) {
+    super(`response body from ${url} exceeds the ${limit}-byte limit`);
+    this.limit = limit;
+  }
+}
+
 export class RpcError extends XianClientError {
   readonly details?: unknown;
 

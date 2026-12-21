@@ -35,6 +35,11 @@ export interface XianClientOptions {
    * Defaults to 30_000 ms. Set to 0 or a negative value to disable.
    */
   requestTimeoutMs?: number;
+  /**
+   * Largest RPC response body, in bytes, the client reads before refusing it
+   * with `ResponseTooLargeError`. Defaults to `MAX_RESPONSE_BYTES` (32 MiB).
+   */
+  maxResponseBytes?: number;
 }
 
 export interface BuildTxRequest {

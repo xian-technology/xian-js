@@ -42,6 +42,9 @@ the network nonce advances or the caller deliberately invokes
 
 `requestTimeoutMs` covers response headers and JSON body consumption for both
 RPC requests. A zero or negative value disables the deadline.
+`maxResponseBytes` (default `MAX_RESPONSE_BYTES`, 32 MiB) caps an RPC
+response body. The client stops reading at the limit, also for chunked bodies
+without a length, and throws `ResponseTooLargeError`, a `TransportError`.
 Per-call query options can override it or supply an abort signal; caller
 cancellation preserves its original reason. Request completion releases timers
 and fallback abort listeners.
