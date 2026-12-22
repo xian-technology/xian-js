@@ -40,6 +40,11 @@ or wait timeout blocks further automatic sends until
 the network nonce advances or the caller deliberately invokes
 `resetNonceReservation(...)` after independent reconciliation.
 
+Send with one client instance per key. Two clients or processes that make the
+same call at the same moment can read the same nonce and sign the very same
+transaction. The chain runs it once, and both calls report that one receipt.
+Compare the transaction hashes when two equal payments must both happen.
+
 `requestTimeoutMs` covers response headers and JSON body consumption for both
 RPC requests. A zero or negative value disables the deadline.
 `maxResponseBytes` (default `MAX_RESPONSE_BYTES`, 32 MiB) caps an RPC
