@@ -1,6 +1,6 @@
 {
   "name": "@xian-tech/dex",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Deterministic Xian DEX quoting and transaction planning",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -51,7 +51,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@xian-tech/types": "0.5.1"
+    "@xian-tech/types": "0.6.0"
   },
   "license": "MIT"
 }
