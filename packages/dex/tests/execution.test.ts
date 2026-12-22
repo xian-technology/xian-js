@@ -1,3 +1,4 @@
+import { fixed } from "@xian-tech/types";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
   planXianDexV1ExactInExecution,
   planXianDexV1ExactInSwap,
   selectBestXianDexV1ExactInRoute,
+  xianFixed,
   type ExactInExecutionAdapter,
   type XianDexV1Pair,
 } from "../src/index";
@@ -28,6 +30,27 @@ const quote = selectBestXianDexV1ExactInRoute({
 if (!quote) throw new Error("test quote missing");
 
 describe("canonical Xian DEX v1 adapter", () => {
+  it.each([
+    [5e-7, "0.0000005"],
+    [4.960074999999997e-16, "0.0000000000000004960075"],
+    [1.2345678901234567e-14, "0.000000000000012345678901234567"],
+    [9.876543210987654e-15, "0.000000000000009876543210987654"],
+    [1e-31, "0"],
+    [0.1, "0.1"],
+    [1e21, "1000000000000000000000"],
+    ["1.50", "1.5"],
+    [" 2e-3 ", "0.002"],
+  ])("spells %s as the canonical decimal a transaction accepts", (value, text) => {
+    const { __fixed__ } = xianFixed(value);
+    expect(fixed(__fixed__)).toEqual({ __fixed__ });
+    expect(__fixed__).toBe(text);
+  });
+
+  it("refuses text that is not a decimal", () => {
+    for (const text of ["", "0x10", "NaN", "1e999"]) expect(() => xianFixed(text)).toThrow();
+    expect(() => xianFixed(Infinity)).toThrow();
+  });
+
   it("applies slippage and builds an explicit v1 router call", () => {
     const deadline = deadlineFromNow(15, new Date("2026-07-12T10:00:00.123Z"));
     expect(deadline).toEqual({ __time__: [2026, 7, 12, 10, 15, 0, 123_000] });

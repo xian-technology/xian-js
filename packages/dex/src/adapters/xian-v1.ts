@@ -1,3 +1,4 @@
+import { fixed } from "@xian-tech/types";
 import {
   createConstantProductAdapter,
   type ConstantProductExactInQuote,
@@ -101,13 +102,12 @@ function assertFinitePositive(value: number, label: string): void {
   }
 }
 
-/** Encode a deterministic decimal for Xian transaction payloads. */
+/** Encode the canonical decimal a Xian transaction accepts, rounded to its 30 places. */
 export function xianFixed(value: number | string): XianFixed {
-  const text = String(value).trim();
-  if (text.length === 0 || !Number.isFinite(Number(text))) {
-    throw new RangeError("fixed value must be finite");
-  }
-  return { __fixed__: text };
+  // From 1e-14 up, a number's at most 17 digits always fit 30 places.
+  return typeof value === "number" && Math.abs(value) < 1e-14
+    ? fixed(value.toFixed(30))
+    : fixed(String(value).trim());
 }
 
 function routeEndpoints(quote: XianDexV1ExactInQuote): {
