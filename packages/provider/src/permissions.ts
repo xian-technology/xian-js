@@ -89,23 +89,18 @@ function firstParamObject(
   return isRecord(params) ? params : {};
 }
 
+/** A plain object: not an array, date, map or boxed value, which can carry other data. */
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value != null && !Array.isArray(value);
+  return Object.prototype.toString.call(value) === "[object Object]";
+}
+
+function recordAt(root: Record<string, unknown>, key: string): Record<string, unknown> {
+  const value = root[key];
+  return isRecord(value) ? value : {};
 }
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function txPayloadFromRequest(request: XianProviderRequest): Record<string, unknown> {
-  const root = firstParamObject(request.params);
-  const tx = isRecord(root.tx) ? root.tx : root;
-  return isRecord(tx.payload) ? tx.payload : tx;
-}
-
-function intentFromRequest(request: XianProviderRequest): Record<string, unknown> {
-  const root = firstParamObject(request.params);
-  return isRecord(root.intent) ? root.intent : root;
 }
 
 function normalizeNumber(value: unknown): bigint | null {
@@ -246,12 +241,16 @@ export function xianAccountFromCaip10(value: string): {
   };
 }
 
+/**
+ * The transaction a request asks for, read from the object wallets execute:
+ * `params[0].intent` or `params[0].tx.payload`. No other shape is an action.
+ */
 export function parseXianDappAction(
   request: XianProviderRequest
 ): XianDappAction | null {
   switch (request.method) {
     case "xian_sendCall": {
-      const intent = intentFromRequest(request);
+      const intent = recordAt(firstParamObject(request.params), "intent");
       const kwargs = isRecord(intent.kwargs) ? intent.kwargs : undefined;
       return {
         method: "xian_sendCall",
@@ -264,7 +263,7 @@ export function parseXianDappAction(
     }
     case "xian_signTransaction":
     case "xian_sendTransaction": {
-      const payload = txPayloadFromRequest(request);
+      const payload = recordAt(recordAt(firstParamObject(request.params), "tx"), "payload");
       const kwargs = isRecord(payload.kwargs) ? payload.kwargs : undefined;
       return {
         method: request.method,

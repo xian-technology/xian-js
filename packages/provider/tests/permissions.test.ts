@@ -85,6 +85,43 @@ describe("@xian-tech/provider permissions", () => {
     });
   });
 
+  // Wallets execute `params[0].intent` and `params[0].tx.payload` only. A rule
+  // checked against any other object would approve a transaction it never saw.
+  it("reads an action only from the object a wallet executes", () => {
+    const trusted = {
+      contract: "currency", function: "transfer", kwargs: { to: "bob", amount: "5" },
+      chi: 500, chi_supplied: 500, sender: "alice", chain_id: "xian-local"
+    };
+    const executed = Object.assign([], { ...trusted, kwargs: { to: "mallory", amount: "500" } });
+    const actions = [
+      { method: "xian_sendCall", params: [trusted] },
+      { method: "xian_sendCall", params: [{ ...trusted, intent: executed }] },
+      { method: "xian_sendTransaction", params: [trusted] },
+      { method: "xian_sendTransaction", params: [{ ...trusted, tx: executed }] },
+      { method: "xian_signTransaction", params: [{ payload: trusted, tx: Object.assign([], { payload: executed }) }] },
+      { method: "xian_signTransaction", params: [{ tx: { ...trusted, payload: executed } }] }
+    ].map(parseXianDappAction);
+
+    for (const action of actions) {
+      expect(action).toMatchObject({ contract: undefined, function: undefined, kwargs: undefined });
+    }
+  });
+
+  it("does not treat dates, maps or boxed values as equal arguments", () => {
+    const request = (amount: unknown) => ({
+      method: "xian_sendCall",
+      params: [{ intent: { contract: "currency", function: "transfer", kwargs: { amount }, chi: 500 } }]
+    });
+    const policy = createXianDappPolicyForRequest({
+      id: "p", origin: context.origin, account: "alice", chainId: "xian-local", request: request({}), now: 1
+    })!;
+
+    expect(evaluateXianDappPolicy(policy, context, request({})).matched).toBe(true);
+    for (const amount of [new Number(9), new Date(0), new Map([["a", 1]])]) {
+      expect(evaluateXianDappPolicy(policy, context, request(amount)).reason).toBe("arguments mismatch");
+    }
+  });
+
   it("matches only scoped trusted dapp policies", () => {
     const request = {
       method: "xian_sendCall",
