@@ -89,6 +89,7 @@ const ENGINE_ERRORS = new Map([
   ["wallet password, backup or scope is incorrect", "That password is not right, or the backup belongs to another network."],
   ["one-time invoice has already been used", "This invoice has already been used. Ask for a new one."],
   ["invoice belongs to another pool", "This invoice belongs to another network."],
+  ["invalid encrypted wallet", "This is not a backup of a private wallet."],
   ["use a backup password of at least 12 characters", "Use a password of at least 12 characters."],
 ]);
 

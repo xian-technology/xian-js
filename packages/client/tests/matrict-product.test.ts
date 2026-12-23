@@ -213,6 +213,7 @@ import {
 it.each([
   ["two independently funded unspent notes covering this amount are required", "Not enough private XIAN: two notes from separate transactions must cover this amount."],
   ["use a backup password of at least 12 characters", "Use a password of at least 12 characters."],
+  ["invalid encrypted wallet", "This is not a backup of a private wallet."],
   ["finalized note history changed", "finalized note history changed"],
   [undefined, "Private payment failed"],
 ])("explains the engine's %j", (error, text) => {
