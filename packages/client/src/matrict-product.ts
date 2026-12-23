@@ -82,6 +82,21 @@ export interface PrivatePaymentHost {
   send(call: PrivatePaymentCall, chi: number): Promise<PrivatePaymentReceipt>;
 }
 
+/** The engine's own words are a contract: every implementation answers with them, and tools tell errors apart by them. */
+const ENGINE_ERRORS = new Map([
+  ["two independently funded unspent notes covering this amount are required", "Not enough private XIAN: two notes from separate transactions must cover this amount."],
+  ["at least 100 distinct funded ledger notes are required", "The private pool is still too small to hide a payment. It needs at least 100 notes."],
+  ["wallet password, backup or scope is incorrect", "That password is not right, or the backup belongs to another network."],
+  ["one-time invoice has already been used", "This invoice has already been used. Ask for a new one."],
+  ["invoice belongs to another pool", "This invoice belongs to another network."],
+  ["use a backup password of at least 12 characters", "Use a password of at least 12 characters."],
+]);
+
+/** What a person is told when the private engine refuses. */
+export function engineError(error: string | undefined, fallback: string): Error {
+  return Error(ENGINE_ERRORS.get(error ?? "") ?? (error || fallback));
+}
+
 function poolAllowance(atoms: string): PrivatePaymentCall {
   const digits = atoms.padStart(9, "0");
   return {
@@ -135,7 +150,7 @@ export async function quotePrivatePaymentChi(
   ) {
     throw Error("Only a canonical public native pool allowance can be estimated");
   }
-  parsePrivateXianAmount(amount, 8, true);
+  nativeUnits(amount, 8, true);
   const canonical = fixed(amount);
   if (canonical.__fixed__ !== amount) throw Error("Noncanonical native pool allowance");
   // Construct the complete RPC input from validated primitives, never from a wallet draft.
@@ -162,11 +177,16 @@ export async function estimatePrivatePaymentChi(
   return (await quotePrivatePaymentChi(client, sender, call, maxTxChi)).supply;
 }
 
+/** An amount as a person types it. Many phone keyboards for amounts have a comma and no point. */
 export function parsePrivateXianAmount(
   text: string,
   decimals = 8,
   allowZero = false,
 ): string {
+  return nativeUnits(text.trim().replace(",", "."), decimals, allowZero);
+}
+
+function nativeUnits(text: string, decimals: number, allowZero: boolean): string {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18)
     throw Error("Invalid native XIAN denomination");
   if (!/^(0|[1-9][0-9]{0,19})(?:\.[0-9]+)?$/.test(text))
@@ -249,7 +269,7 @@ export class PrivatePaymentSession {
       ...fields,
       ...(previous === null ? {} : { backup: JSON.parse(previous) }),
     });
-    if (!result.ok) throw Error(result.error || "Private payment failed");
+    if (!result.ok) throw engineError(result.error, "Private payment failed");
     await this.host.current();
     return result;
   }
@@ -454,8 +474,16 @@ export type StoredPrivateProfile = {
   pin: PrivateNodePin;
   backup: string | null;
 };
+const INVALID_NODE_PIN = "This is not a validating node profile. Paste the complete JSON from its operator.";
+function parsePinText(raw: string) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw Error(INVALID_NODE_PIN);
+  }
+}
 export function parsePrivateNodePin(raw: unknown): PrivateNodePin {
-  const p = typeof raw === "string" ? JSON.parse(raw) : raw;
+  const p = typeof raw === "string" ? parsePinText(raw) : raw;
   if (
     !p ||
     p.version !== 1 ||
@@ -468,7 +496,7 @@ export function parsePrivateNodePin(raw: unknown): PrivateNodePin {
     !/^[0-9a-f]{64}$/.test(p.first_block_hash) ||
     typeof p.rpc_url !== "string"
   )
-    throw Error("Invalid validating node profile");
+    throw Error(INVALID_NODE_PIN);
   const url = new URL(p.rpc_url);
   const loop = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
   if (
@@ -687,7 +715,7 @@ export class PrivateWalletProduct {
           backup: JSON.parse(cmd.file),
         });
         if (!result.ok)
-          throw Error(result.error || "Private backup failed authentication");
+          throw engineError(result.error, "Private backup failed authentication");
         backup = packedBackup(result.backup);
       }
       if (identity !== JSON.stringify(await host.identity()))
@@ -902,7 +930,7 @@ export async function recoverPrivatePayment(
     typeof (tx.payload.kwargs.amount as { __fixed__?: unknown })?.__fixed__ ===
       "string";
   if (allowance)
-    parsePrivateXianAmount(
+    nativeUnits(
       (tx.payload.kwargs.amount as { __fixed__: string }).__fixed__,
       8,
       true,

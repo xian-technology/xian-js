@@ -164,6 +164,13 @@ describe("private wallet product session", () => {
     for (const raw of ["0", "1e2", "1.000000001", "-2", "0xFF"])
       expect(() => parsePrivateXianAmount(raw)).toThrow();
   });
+  // Many phone keyboards for amounts have no point at all.
+  it("reads an amount typed with a decimal comma", () => {
+    expect(parsePrivateXianAmount("0,000002")).toBe("200");
+    expect(parsePrivateXianAmount(" 1,5 ")).toBe("150000000");
+    for (const raw of ["1,000.5", "1,0,5", ","])
+      expect(() => parsePrivateXianAmount(raw)).toThrow("Enter a positive XIAN amount");
+  });
   it("shows exact XIAN for change, whole deposits, and aggregate balances", () => {
     for (const [atoms, xian] of [
       ["0", "0"], ["1", "0.00000001"], ["25000000", "0.25"],
@@ -197,10 +204,23 @@ describe("private wallet product session", () => {
 });
 
 import {
+  engineError,
+  parsePrivateNodePin,
   PrivateWalletProduct,
   type PrivateWalletPlatform,
   type StoredPrivateProfile,
 } from "../src/matrict-product.js";
+it.each([
+  ["two independently funded unspent notes covering this amount are required", "Not enough private XIAN: two notes from separate transactions must cover this amount."],
+  ["use a backup password of at least 12 characters", "Use a password of at least 12 characters."],
+  ["finalized note history changed", "finalized note history changed"],
+  [undefined, "Private payment failed"],
+])("explains the engine's %j", (error, text) => {
+  expect(engineError(error, "Private payment failed").message).toBe(text);
+});
+it.each(["", '{"version":1', "[]", '{"version":1}'])("says that %j is not a node profile", (raw) => {
+  expect(() => parsePrivateNodePin(raw)).toThrow("This is not a validating node profile");
+});
 describe("private product network profile and offline restoration", () => {
   const pin = {
     version: 1,
