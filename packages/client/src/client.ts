@@ -739,16 +739,15 @@ export class XianClient {
   }
 
   async getContractSource(contract: string): Promise<string | null> {
-    const data = await this.abciQuery(`/contract_source/${contract}`);
-    const value = asRecord(asRecord(data.result).response).value;
-    if (value == null || value === EMPTY_ABCI_VALUE) {
-      return null;
-    }
-    return base64ToUtf8(String(value));
+    return this.queryText(`/contract_source/${contract}`);
   }
 
   async getContractIr(contract: string): Promise<string | null> {
-    const data = await this.abciQuery(`/contract_ir/${contract}`);
+    return this.queryText(`/contract_ir/${contract}`);
+  }
+
+  private async queryText(path: string): Promise<string | null> {
+    const data = await this.abciQuery(path);
     const value = asRecord(asRecord(data.result).response).value;
     if (value == null || value === EMPTY_ABCI_VALUE) {
       return null;
@@ -1337,41 +1336,28 @@ export class TokenClient {
   }
 
   async transfer(options: TokenTransferOptions): Promise<TransactionSubmission> {
-    if (typeof options.signer.getAddress !== "function") {
-      throw new TransactionError("signer.getAddress() is required for token transfer");
-    }
-    const sender = await options.signer.getAddress();
-    return this.client.sendTx({
-      sender,
-      contract: this.tokenName,
-      function: "transfer",
-      kwargs: {
-        to: options.to,
-        amount: this.client.vmProfile === "xian_vm_v2" && typeof options.amount === "string"
-          ? fixed(options.amount) : options.amount
-      },
-      signer: options.signer,
-      mode: options.mode,
-      waitForTx: options.waitForTx,
-      timeoutMs: options.timeoutMs,
-      pollIntervalMs: options.pollIntervalMs,
-      chi: options.chi,
-      nonce: options.nonce,
-      chainId: options.chainId
-    });
+    return this.sendAmount("transfer", options.to, options);
   }
 
   async approve(options: TokenApproveOptions): Promise<TransactionSubmission> {
+    return this.sendAmount("approve", options.spender, options);
+  }
+
+  private async sendAmount(
+    functionName: "transfer" | "approve",
+    to: string,
+    options: Omit<TokenTransferOptions, "to">
+  ): Promise<TransactionSubmission> {
     if (typeof options.signer.getAddress !== "function") {
-      throw new TransactionError("signer.getAddress() is required for token approve");
+      throw new TransactionError(`signer.getAddress() is required for token ${functionName}`);
     }
     const sender = await options.signer.getAddress();
     return this.client.sendTx({
       sender,
       contract: this.tokenName,
-      function: "approve",
+      function: functionName,
       kwargs: {
-        to: options.spender,
+        to,
         amount: this.client.vmProfile === "xian_vm_v2" && typeof options.amount === "string"
           ? fixed(options.amount) : options.amount
       },

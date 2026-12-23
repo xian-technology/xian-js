@@ -1711,3 +1711,60 @@ describe("native indexed event subscriptions", () => {
     expect(sockets).toHaveLength(0);
   });
 });
+
+describe("contract source and IR", () => {
+  it.each([
+    ["getContractSource", "/contract_source/con_demo"],
+    ["getContractIr", "/contract_ir/con_demo"]
+  ] as const)("%s decodes the text and reads a missing contract as null", async (method, path) => {
+    let value: string | null = encodeBase64Utf8("text of con_demo");
+    const queried: string[] = [];
+    const fetchFn = vi.fn(async (input: string | URL) => {
+      queried.push(decodeURIComponent(String(input)));
+      return jsonResponse({ result: { response: { code: 0, value } } });
+    }) as typeof fetch;
+    const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657", fetchFn });
+
+    await expect(client[method]("con_demo")).resolves.toBe("text of con_demo");
+    expect(queried[0]).toContain(`"${path}"`);
+    for (value of [null, "AA=="]) {
+      await expect(client[method]("con_demo")).resolves.toBeNull();
+    }
+  });
+});
+
+describe("token transfer and approve", () => {
+  const signer = { getAddress: async () => "alice" } as unknown as Ed25519Signer;
+  const sending = {
+    mode: "commit", waitForTx: true, timeoutMs: 1, pollIntervalMs: 2, chi: 3, nonce: 4, chainId: "chain-a"
+  } as const;
+
+  it.each([
+    ["xian_vm_v2", "1.5", fixed("1.5")],
+    ["xian_vm_v2", 2, 2],
+    ["xian_vm_v1", "1.5", "1.5"]
+  ] as const)("on %s sends amount %j with every option", async (vmProfile, amount, sent) => {
+    const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657", vmProfile });
+    const send = vi.spyOn(client, "sendTx").mockResolvedValue({} as never);
+    const token = client.token("con_token");
+    const call = { sender: "alice", contract: "con_token", signer, ...sending };
+
+    await token.transfer({ signer, to: "bob", amount, ...sending });
+    await token.approve({ signer, spender: "con_dex", amount, ...sending });
+
+    expect(send.mock.calls).toEqual([
+      [{ ...call, function: "transfer", kwargs: { to: "bob", amount: sent } }],
+      [{ ...call, function: "approve", kwargs: { to: "con_dex", amount: sent } }]
+    ]);
+  });
+
+  it("names the call that needs an address", async () => {
+    const token = new XianClient({ rpcUrl: "http://127.0.0.1:26657" }).token();
+    const nameless = {} as unknown as Ed25519Signer;
+
+    await expect(token.transfer({ signer: nameless, to: "bob", amount: 1 }))
+      .rejects.toThrow("signer.getAddress() is required for token transfer");
+    await expect(token.approve({ signer: nameless, spender: "bob", amount: 1 }))
+      .rejects.toThrow("signer.getAddress() is required for token approve");
+  });
+});
