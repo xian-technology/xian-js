@@ -9,6 +9,7 @@ import {
   type AccountRecord,
 } from "./hybrid.js";
 import { MasterAccountTransitionDraft } from "./account-master.js";
+import { canonicalizeRuntime } from "./encoding.js";
 import type {
   XianSignedTransaction,
   XianUnsignedTransaction,
@@ -417,7 +418,6 @@ export class AccountVault {
     const address = await legacy.getAddress?.();
     if (address !== tx.payload.sender)
       throw new Error("legacy signer address mismatch");
-    const { canonicalizeRuntime } = await import("./encoding.js");
     return {
       payload: tx.payload,
       metadata: {
