@@ -46,4 +46,5 @@ export { fixed, fixedValueText, type XianVmProfile } from "./numeric.js";
 export * from "./hybrid.js";
 export { XIAN_PERMIT_MESSAGE_TAG, constructPermitMessage, type PermitTerms } from "./permits.js";
 export * from "./account-master.js";
+export { setBackupKeyDerivation, type BackupKeyDerivation } from "./backup-key.js";
 export * from "./account-vault.js";
