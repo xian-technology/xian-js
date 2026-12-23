@@ -40,6 +40,7 @@ import type {
   XianDexCandleOptions,
   XianDexCandlePage,
   XianEventListOptions,
+  XianEventPage,
   XianIndexedBlock,
   XianIndexedEvent,
   XianIndexedTransaction,
@@ -903,6 +904,31 @@ export class XianClient {
       ),
       this.vmProfile
     );
+  }
+
+  /**
+   * Scans one page of an event's history, the oldest first, and returns the
+   * events whose indexed fields have exactly these texts. Go on with
+   * `scannedId` as `afterId` while `full` is true, even after an empty page.
+   */
+  async getEventPage(
+    contract: string,
+    event: string,
+    filters: Record<string, string>,
+    options?: Pick<XianEventListOptions, "limit" | "afterId">
+  ): Promise<XianEventPage> {
+    const selector = bytesToHex(utf8ToBytes(JSON.stringify([contract, event, filters])));
+    const page = asRecord(await this.abciValue<unknown>(
+      `/event_page/${selector}/limit=${pageLimit(options)}/after_id=${options?.afterId ?? 0}`
+    ));
+    if (!Array.isArray(page.items) || typeof page.scanned_id !== "number") {
+      throw new AbciError("The node returned no event page.", page);
+    }
+    return {
+      items: normalizeIndexedEvents(page.items, this.vmProfile),
+      scannedId: page.scanned_id,
+      full: page.full === true
+    };
   }
 
   async getRecentEvents(options?: XianPageOptions): Promise<XianRecentEventsResult> {

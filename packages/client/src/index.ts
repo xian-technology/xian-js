@@ -8,8 +8,22 @@ export {
   resolveName,
   xianName,
   type NameLookupClient,
-  type NamedAccount
+  type NamedAccount,
+  type NftPicture
 } from "./names.js";
+export {
+  nameCalls,
+  nameOffer,
+  nameStanding,
+  ownedNames,
+  ownedPicture,
+  ownedPictures,
+  type NameCall,
+  type NameOffer,
+  type NameOwnerClient,
+  type NameStanding,
+  type OwnedName
+} from "./owned-names.js";
 export { compileContractArtifacts } from "./compiler.js";
 export { XianClient, ContractClient, TokenClient, MAX_RESPONSE_BYTES } from "./client.js";
 export {

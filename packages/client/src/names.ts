@@ -49,17 +49,44 @@ export async function accountName(client: NameLookupClient, account: string): Pr
  */
 export async function nameAvatar(client: NameLookupClient, name: string, account: string): Promise<string | null> {
   try {
-    const records = asRecord(await read(client, NAME_REGISTRY, "get_records", { name }));
-    const avatar = records.avatar;
-    if (typeof avatar !== "string") return null;
-    const nft = /^xsc005:([a-z0-9_]+)\/(.+)$/s.exec(avatar);
-    if (!nft) return webAddress(avatar);
-    const [, contract, tokenId] = nft as unknown as [string, string, string];
-    const token = asRecord(await read(client, contract, "token_metadata", { token_id: tokenId }));
-    return token.owner === account ? await tokenImage(client, contract, tokenId, token) : null;
+    return await avatarImage(client, (await nameRecords(client, name)).avatar, account);
   } catch {
     return null;
   }
+}
+
+/** The public records of a name. */
+export async function nameRecords(client: NameLookupClient, name: string): Promise<Record<string, unknown>> {
+  return asRecord(await read(client, NAME_REGISTRY, "get_records", { name }));
+}
+
+/** The picture an `avatar` record stands for while its name belongs to `account`. */
+export async function avatarImage(client: NameLookupClient, avatar: unknown, account: string): Promise<string | null> {
+  if (typeof avatar !== "string") return null;
+  return parseNft(avatar) ? (await nftPicture(client, avatar, account))?.image ?? null : webAddress(avatar);
+}
+
+function parseNft(avatar: string): { contract: string; tokenId: string } | null {
+  const [, contract, tokenId] = /^xsc005:([a-z0-9_]+)\/(.+)$/s.exec(avatar) ?? [];
+  return contract && tokenId ? { contract, tokenId } : null;
+}
+
+/** An NFT as the picture of a name. */
+export interface NftPicture {
+  /** What the `avatar` record of the name says. */
+  avatar: string;
+  title: string;
+  image: string;
+}
+
+/** The NFT an `avatar` record names, or null while `account` does not own it or it cannot be drawn. */
+export async function nftPicture(client: NameLookupClient, avatar: string, account: string): Promise<NftPicture | null> {
+  const nft = parseNft(avatar);
+  if (!nft) return null;
+  const { contract, tokenId } = nft;
+  const token = asRecord(await read(client, contract, "token_metadata", { token_id: tokenId }));
+  const image = token.owner === account ? await tokenImage(client, contract, tokenId, token) : null;
+  return image === null ? null : { avatar, title: String(token.name || tokenId), image };
 }
 
 /** An account as people know it. */
@@ -128,7 +155,8 @@ async function tokenContent(
   return parts.join("");
 }
 
-async function askRegistry(client: NameLookupClient, method: string, kwargs: Record<string, unknown>): Promise<string | null> {
+/** Asks the registry for a text. Without a registry on the network there is none. */
+export async function askRegistry(client: NameLookupClient, method: string, kwargs: Record<string, unknown>): Promise<string | null> {
   let answer: unknown;
   try {
     answer = await read(client, NAME_REGISTRY, method, kwargs);

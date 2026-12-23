@@ -873,6 +873,21 @@ describe("@xian-tech/client", () => {
           }
         });
       }
+      const selector = Buffer.from('["governance","ProposalVoted",{"voter":"alice"}]').toString("hex");
+      if (path.includes(`/event_page/${selector}/limit=5/after_id=4`)) {
+        return jsonResponse({
+          result: {
+            response: {
+              code: 0,
+              value: encodeBase64Utf8(JSON.stringify({
+                items: [{ id: 5, event: "ProposalVoted", data_indexed: '{"proposal_id": 1, "voter": "alice"}', data: "{}" }],
+                scanned_id: 9,
+                full: true
+              }))
+            }
+          }
+        });
+      }
       if (
         url.pathname.endsWith("/abci_query") &&
         path.includes("/events/governance/ProposalVoted/after_id=4/limit=5")
@@ -1009,6 +1024,13 @@ describe("@xian-tech/client", () => {
         data: { vote: "yes" }
       }
     ]);
+    await expect(
+      client.getEventPage("governance", "ProposalVoted", { voter: "alice" }, { afterId: 4, limit: 5 })
+    ).resolves.toMatchObject({
+      items: [{ id: 5, event: "ProposalVoted", dataIndexed: { proposal_id: 1, voter: "alice" } }],
+      scannedId: 9,
+      full: true
+    });
     await expect(client.getRecentEvents({ limit: 3 })).resolves.toMatchObject({
       available: true,
       items: [{ id: 5, contract: "governance", event: "ProposalVoted" }],

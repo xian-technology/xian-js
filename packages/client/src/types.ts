@@ -215,6 +215,14 @@ export interface XianIndexedEvent {
   raw: Record<string, unknown>;
 }
 
+export interface XianEventPage {
+  items: XianIndexedEvent[];
+  /** The last event that was looked at, matching or not. */
+  scannedId: number;
+  /** Whether there may be more events after it. */
+  full: boolean;
+}
+
 export interface XianRecentEventsResult {
   available: boolean;
   items: XianIndexedEvent[];
