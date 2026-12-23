@@ -1,5 +1,15 @@
 export { CHI_ESTIMATE_MARGIN, MAX_TX_CHI, chiToSupply } from "./chi.js";
 export { normalizeXianRecipient } from "./recipient.js";
+export {
+  NAME_REGISTRY,
+  accountName,
+  lookupAccount,
+  nameAvatar,
+  resolveName,
+  xianName,
+  type NameLookupClient,
+  type NamedAccount
+} from "./names.js";
 export { compileContractArtifacts } from "./compiler.js";
 export { XianClient, ContractClient, TokenClient, MAX_RESPONSE_BYTES } from "./client.js";
 export {

@@ -219,6 +219,16 @@ Wallets apply it before review: account balance keys are case-sensitive and
 transaction senders require canonical lowercase keys. Generic contract-call
 kwargs are preserved exactly.
 
+`resolveName(client, text)` returns the account that an XSC-006 name in the
+registry `con_nameservice` stands for, or `null`. It throws when the node gives
+no answer, so that a failed lookup never looks like an unknown name.
+`accountName(client, account)` returns the name an account chose for itself.
+`nameAvatar(client, name, account)` returns the picture of a name as a `data:`
+URL when it is stored on the chain, an `https:` URL when it is on the web, or
+`null`. An NFT counts only while the account owns it. Show a picture in an image
+element, never as markup, and remember that a web picture shows its server who
+is looking. `lookupAccount(client, nameOrAccount)` answers all of this at once.
+
 `estimateChi(...)` returns the simulated `estimated` chi with the full
 `simulation`. `chiToSupply(estimated)` turns it into the chi to supply: the
 estimate plus `CHI_ESTIMATE_MARGIN` (2 chi), never more than the chain's
