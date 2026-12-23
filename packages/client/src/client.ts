@@ -71,6 +71,10 @@ function stripTrailingSlash(value: string): string {
   return value.replace(/\/+$/, "");
 }
 
+/** A node simulates only a few calls at once (two by default) and refuses more with this result. */
+const FULL_NODE_ANSWER = "Simulation capacity exceeded on this node; retry later";
+const FULL_NODE_DELAYS_MS = [100, 200, 400];
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -1020,6 +1024,15 @@ export class XianClient {
       ...(request.nonce == null ? {} : { nonce: request.nonce })
     });
     const encoded = bytesToHex(utf8ToBytes(encodeRuntime(payload, this.vmProfile)));
+    for (const delay of FULL_NODE_DELAYS_MS) {
+      const simulation = await this.requestSimulation(encoded);
+      if (simulation.status !== 1 || simulation.result !== FULL_NODE_ANSWER) return simulation;
+      await sleep(delay);
+    }
+    return this.requestSimulation(encoded);
+  }
+
+  private async requestSimulation(encoded: string): Promise<Record<string, unknown>> {
     const data = await this.abciQuery(`/simulate_tx/${encoded}`);
     // abciQuery has already refused a nonzero response code.
     const response = asRecord(asRecord(data.result).response);

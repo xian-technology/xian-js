@@ -1185,6 +1185,30 @@ describe("@xian-tech/client", () => {
     ).rejects.toThrow(/Number\.MAX_SAFE_INTEGER/);
   });
 
+  it("asks again when the node has no room for a simulation, and only then", async () => {
+    vi.useFakeTimers();
+    try {
+      const full = { status: 1, chi_used: 0, result: "Simulation capacity exceeded on this node; retry later" };
+      const answers: object[] = [];
+      const fetchFn = vi.fn(async () =>
+        jsonResponse({ result: { response: { code: 0, value: encodeBase64Utf8(JSON.stringify(answers.shift())) } } })
+      ) as unknown as typeof fetch;
+      const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657", fetchFn });
+      const ask = async (...next: object[]) => {
+        answers.splice(0, answers.length, ...next);
+        const answer = client.call({ sender: "a".repeat(64), contract: "con_x", function: "f", kwargs: {} }).catch((error) => error.message);
+        await vi.runAllTimersAsync();
+        return answer;
+      };
+
+      await expect(ask(full, full, full, { status: 0, chi_used: 1, result: "ok" })).resolves.toBe("ok");
+      await expect(ask(full, full, full, full, { status: 0, result: "too late" })).resolves.toBe(full.result);
+      await expect(ask({ status: 1, chi_used: 9, result: "Name is taken" }, { status: 0, result: "ok" })).resolves.toBe("Name is taken");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects simulation responses without a chi estimate", async () => {
     const fetchFn = vi.fn(async (input: string | URL) => {
       const url = String(input);
