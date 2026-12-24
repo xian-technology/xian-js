@@ -3,9 +3,11 @@ import {
   ProviderDisconnectedError,
   ProviderUnauthorizedError
 } from "./errors.js";
+import { assertExpectedSender } from "./provider.js";
 import type {
   XianProvider,
   XianProviderRequest,
+  XianTransactionIntent,
   XianWalletCapabilities,
   XianWalletDescriptor,
   XianWalletInfo
@@ -31,6 +33,8 @@ export interface WalletConnectXianProviderOptions {
   topic: string;
   chainId: string;
   accounts?: string[];
+  /** The methods the wallet approved for the session; all Xian methods by default. */
+  methods?: readonly string[];
   wallet?: XianWalletDescriptor;
 }
 
@@ -58,21 +62,25 @@ function normalizeAccounts(accounts: string[] | undefined): string[] {
   return [...new Set((accounts ?? []).map((account) => account.trim()).filter(Boolean))];
 }
 
-function capabilities(): XianWalletCapabilities {
+function capabilities(allows: (method: string) => boolean): XianWalletCapabilities {
   return {
     getWalletInfo: true,
-    prepareTransaction: true,
-    signMessage: true,
-    signTransaction: true,
-    sendTransaction: true,
-    sendCall: true,
+    prepareTransaction: allows("xian_prepareTransaction"),
+    signMessage: allows("xian_signMessage"),
+    signTransaction: allows("xian_signTransaction"),
+    sendTransaction: allows("xian_sendTransaction"),
+    sendCall: allows("xian_sendCall"),
+    // The wallet signs only for the account the session was approved for.
+    expectedSender: true,
     switchChain: false,
-    watchAsset: true
+    watchAsset: allows("xian_watchAsset")
   };
 }
 
-function methodCanUseRemoteWallet(method: string): boolean {
-  return (XIAN_WALLETCONNECT_METHODS as readonly string[]).includes(method);
+function requestedSender({ method, params }: XianProviderRequest): unknown {
+  if (method !== "xian_sendCall" && method !== "xian_prepareTransaction") return undefined;
+  const [first] = Array.isArray(params) ? params : [params];
+  return (first as { intent?: XianTransactionIntent } | undefined)?.intent?.expectedSender;
 }
 
 export class WalletConnectXianProvider implements XianProvider {
@@ -159,6 +167,10 @@ export class WalletConnectXianProvider implements XianProvider {
     return null;
   }
 
+  private allows(method: string): boolean {
+    return (this.options.methods ?? XIAN_WALLETCONNECT_METHODS).includes(method);
+  }
+
   private requireConnected(): void {
     if (!this.connected) {
       throw new ProviderDisconnectedError("WalletConnect session is disconnected");
@@ -167,9 +179,10 @@ export class WalletConnectXianProvider implements XianProvider {
 
   private async remoteRequest(request: XianProviderRequest): Promise<unknown> {
     this.requireConnected();
-    if (!methodCanUseRemoteWallet(request.method)) {
+    if (!this.allows(request.method)) {
       throw new ProviderUnauthorizedError(`method cannot be sent over WalletConnect: ${request.method}`);
     }
+    assertExpectedSender(requestedSender(request), this.accounts[0] ?? "");
     return this.options.client.request({
       topic: this.options.topic,
       chainId: xianChainIdToCaip2(this.chainId),
@@ -185,7 +198,7 @@ export class WalletConnectXianProvider implements XianProvider {
       connected: this.connected,
       locked: false,
       wallet: this.options.wallet,
-      capabilities: capabilities()
+      capabilities: capabilities((method) => this.allows(method))
     };
   }
 
@@ -212,6 +225,9 @@ export class WalletConnectXianProvider implements XianProvider {
 
       case "xian_connect":
       case "xian_requestAccounts": {
+        if (this.connected && this.accounts.length > 0) {
+          return [...this.accounts];
+        }
         const result = await this.remoteRequest({
           method: "xian_requestAccounts",
           params: args.params
