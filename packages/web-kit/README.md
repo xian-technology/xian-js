@@ -50,6 +50,7 @@ disconnects, so a site needs a way to disconnect (`disconnect` of
 - Only `xian_sendCall` goes through the relay. The site waits for the receipt
   itself, through `network()`: the relay refuses answers above about 60 KB, and
   a phone suspends the wallet once the user is back in the browser.
+- The wallet shows the page's favicon (`<link rel="icon">`) next to the site's name.
 - A call with a whole number too long for WalletConnect's encoding is refused
   with an explanation instead of reaching the wallet changed.
 - The client is loaded when someone picks the phone. Sites with a content

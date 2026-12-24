@@ -23,10 +23,16 @@ const DISCONNECTED = { code: 6000, message: "User disconnected." };
 export async function openWalletConnect({ projectId, name, description = "" }: WalletConnectSite): Promise<WalletConnectClient> {
   return walletConnectClient(await SignClient.init({
     projectId,
-    metadata: { name, description, url: window.location.origin, icons: [] },
+    metadata: { name, description, url: window.location.origin, icons: siteIcons() },
     telemetryEnabled: false,
     logger: "silent"
   }));
+}
+
+/** The icon the browser shows for the site; one inside the page itself is too long to send. */
+function siteIcons(): string[] {
+  const icon = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')?.href;
+  return icon?.startsWith("http") ? [icon] : [];
 }
 
 export function walletConnectClient(sign: Sign): WalletConnectClient {
