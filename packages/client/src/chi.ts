@@ -12,21 +12,26 @@ import type { SimulateRequest } from "./types.js";
 export const CHI_ESTIMATE_MARGIN = 2;
 
 /**
- * Chi added for the calls that change a validator's withdrawal queue. The queue
- * is sorted by unlock time, so other withdrawals that land first can move the
- * entry: each level it moves costs about 58 chi. Measured on 24 December 2026:
- * starting a withdrawal needs at most 116 more, claiming one rarely up to 225.
+ * Chi added for the calls that change a validator's withdrawal queue, which is
+ * sorted by unlock time. Measured on 24 December 2026 with withdrawal periods of
+ * 1 to 14 days: a new withdrawal waits at the end of the queue and needs at most
+ * 12 chi more when others land first. A claim takes an entry out, which moves
+ * another one: about 58 chi per level, almost always below 120.
  */
-export const WITHDRAWAL_CHI_MARGIN = 120;
-const WITHDRAWAL_METHODS = ["undelegate", "unbond_self", "claim_unbond"];
+export const WITHDRAWAL_CHI_MARGIN = 20;
+export const CLAIM_UNBOND_CHI_MARGIN = 120;
+const VALIDATOR_MARGINS = new Map([
+  ["undelegate", WITHDRAWAL_CHI_MARGIN],
+  ["unbond_self", WITHDRAWAL_CHI_MARGIN],
+  ["claim_unbond", CLAIM_UNBOND_CHI_MARGIN]
+]);
 
 type ContractCall = Pick<SimulateRequest, "contract" | "function">;
 
 /** The chi to add to the estimate of `call`. */
 export function chiEstimateMargin(call?: ContractCall): number {
-  return call?.contract === "validators" && WITHDRAWAL_METHODS.includes(call.function)
-    ? WITHDRAWAL_CHI_MARGIN
-    : CHI_ESTIMATE_MARGIN;
+  const margin = call?.contract === "validators" ? VALIDATOR_MARGINS.get(call.function) : undefined;
+  return margin ?? CHI_ESTIMATE_MARGIN;
 }
 
 /** Default for callers that do not supply a chain-specific fee policy. */

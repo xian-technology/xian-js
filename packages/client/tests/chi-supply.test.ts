@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   CHI_ESTIMATE_MARGIN,
+  CLAIM_UNBOND_CHI_MARGIN,
   Ed25519Signer,
   MAX_TX_CHI,
   SimulationError,
@@ -55,15 +56,19 @@ describe("chiToSupply", () => {
     expect(chiToSupply(MAX_TX_CHI)).toBe(MAX_TX_CHI);
   });
 
-  it.each(["undelegate", "unbond_self", "claim_unbond"])("adds the larger margin to a validator's %s", (method) => {
+  it.each([
+    ["undelegate", WITHDRAWAL_CHI_MARGIN, 20],
+    ["unbond_self", WITHDRAWAL_CHI_MARGIN, 20],
+    ["claim_unbond", CLAIM_UNBOND_CHI_MARGIN, 120]
+  ])("gives a validator's %s its own margin", (method, constant, margin) => {
     const call = { contract: "validators", function: method };
-    expect(WITHDRAWAL_CHI_MARGIN).toBe(120);
-    expect(chiEstimateMargin(call)).toBe(120);
-    expect(chiToSupply(4_968, undefined, call)).toBe(5_088);
-    expect(chiToSupply(MAX_TX_CHI - 119, MAX_TX_CHI, call)).toBe(MAX_TX_CHI);
+    expect(constant).toBe(margin);
+    expect(chiEstimateMargin(call)).toBe(margin);
+    expect(chiToSupply(4_968, undefined, call)).toBe(4_968 + margin);
+    expect(chiToSupply(MAX_TX_CHI - margin + 1, MAX_TX_CHI, call)).toBe(MAX_TX_CHI);
   });
 
-  it.each([["validators", "delegate"], ["con_other", "undelegate"], ["currency", "transfer"]])(
+  it.each([["validators", "delegate"], ["con_other", "claim_unbond"], ["currency", "transfer"]])(
     "keeps the small margin for %s.%s", (contract, method) => {
       const call = { contract, function: method };
       expect(chiEstimateMargin(call)).toBe(CHI_ESTIMATE_MARGIN);
@@ -103,10 +108,10 @@ describe("automatic chi", () => {
     });
   });
 
-  it("supplies the larger margin for a withdrawal", async () => {
+  it("supplies the margin of a withdrawal", async () => {
     const client = new XianClient({ rpcUrl: "http://127.0.0.1:1", chainId: "xian-local", fetchFn: simulationFetch(77) });
     const withdrawal = { ...request, contract: "validators", function: "undelegate" };
-    expect((await client.buildTx(withdrawal)).payload.chi_supplied).toBe(197);
+    expect((await client.buildTx(withdrawal)).payload.chi_supplied).toBe(97);
   });
 
   it("supplies the estimate plus the margin unless the request sets chi", async () => {
