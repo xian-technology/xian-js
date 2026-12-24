@@ -1070,7 +1070,7 @@ export class XianClient {
         nonce
       });
       requireExecuted(estimate.simulation);
-      chiSupplied = chiToSupply(estimate.estimated);
+      chiSupplied = chiToSupply(estimate.estimated, undefined, request);
     }
 
     const payload = {

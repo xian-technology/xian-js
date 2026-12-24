@@ -1,4 +1,4 @@
-export { CHI_ESTIMATE_MARGIN, MAX_TX_CHI, chiToSupply } from "./chi.js";
+export { CHI_ESTIMATE_MARGIN, MAX_TX_CHI, WITHDRAWAL_CHI_MARGIN, chiEstimateMargin, chiToSupply } from "./chi.js";
 export { normalizeXianRecipient } from "./recipient.js";
 export {
   NAME_REGISTRY,

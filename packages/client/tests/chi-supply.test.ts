@@ -7,7 +7,9 @@ import {
   SimulationError,
   TransactionError,
   XianClient,
-  chiToSupply
+  chiEstimateMargin,
+  chiToSupply,
+  WITHDRAWAL_CHI_MARGIN
 } from "../src/index";
 
 function simulationFetch(chiUsed: number, status = 0, result = "ok"): typeof fetch {
@@ -53,6 +55,21 @@ describe("chiToSupply", () => {
     expect(chiToSupply(MAX_TX_CHI)).toBe(MAX_TX_CHI);
   });
 
+  it.each(["undelegate", "unbond_self", "claim_unbond"])("adds the larger margin to a validator's %s", (method) => {
+    const call = { contract: "validators", function: method };
+    expect(WITHDRAWAL_CHI_MARGIN).toBe(120);
+    expect(chiEstimateMargin(call)).toBe(120);
+    expect(chiToSupply(4_968, undefined, call)).toBe(5_088);
+    expect(chiToSupply(MAX_TX_CHI - 119, MAX_TX_CHI, call)).toBe(MAX_TX_CHI);
+  });
+
+  it.each([["validators", "delegate"], ["con_other", "undelegate"], ["currency", "transfer"]])(
+    "keeps the small margin for %s.%s", (contract, method) => {
+      const call = { contract, function: method };
+      expect(chiEstimateMargin(call)).toBe(CHI_ESTIMATE_MARGIN);
+      expect(chiToSupply(255, undefined, call)).toBe(257);
+    });
+
   it("refuses an estimate above the cap", () => {
     expect(() => chiToSupply(MAX_TX_CHI + 1)).toThrow(TransactionError);
     expect(() => chiToSupply(MAX_TX_CHI + 1)).toThrow(/200001 chi exceeds .* 200000 chi/);
@@ -84,6 +101,12 @@ describe("automatic chi", () => {
       estimated: 1001,
       simulation: { status: 0, result: "ok", chi_used: 1001 }
     });
+  });
+
+  it("supplies the larger margin for a withdrawal", async () => {
+    const client = new XianClient({ rpcUrl: "http://127.0.0.1:1", chainId: "xian-local", fetchFn: simulationFetch(77) });
+    const withdrawal = { ...request, contract: "validators", function: "undelegate" };
+    expect((await client.buildTx(withdrawal)).payload.chi_supplied).toBe(197);
   });
 
   it("supplies the estimate plus the margin unless the request sets chi", async () => {
