@@ -17,6 +17,7 @@ type Session = ReturnType<Sign["session"]["getAll"]>[number];
 
 const METHODS = ["xian_sendCall"];
 const EVENTS = ["accountsChanged", "chainChanged"];
+const UNSUPPORTED_CHAINS = 5100;
 const DISCONNECTED = { code: 6000, message: "User disconnected." };
 
 export async function openWalletConnect({ projectId, name, description = "" }: WalletConnectSite): Promise<WalletConnectClient> {
@@ -106,8 +107,9 @@ export function walletConnectClient(sign: Sign): WalletConnectClient {
 /** Why a wallet did not connect. Wallets answer with a code, the library with an error. */
 function refusal(error: unknown, chainId: string): Error {
   const { code, message = String(error) } = error as { code?: number; message?: string };
+  if (code === UNSUPPORTED_CHAINS) return new Error(`Your wallet uses another network. Switch it to ${chainId} and try again.`);
   if (code !== undefined && code >= 5000 && code < 6000) {
-    return new Error(`Your wallet declined the connection. It has to use the network ${chainId}.`);
+    return new Error(`Your wallet declined the connection. If you did not decline it, check that the wallet uses the network ${chainId}.`);
   }
   return new Error(/expired/i.test(message) ? "The code has expired." : message);
 }

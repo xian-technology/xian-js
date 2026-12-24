@@ -147,6 +147,33 @@ describe("askForWallet", () => {
     expect(document.body.childElementCount).toBe(0);
   });
 
+  it("shows where the code will be while it is made", async () => {
+    const pending = pendingSession();
+    let deliver!: (session: PendingSession) => void;
+    const { root, button, says } = open({ pair: () => new Promise((resolve) => { deliver = resolve; }) });
+
+    expect(root.textContent).toContain("Making a code");
+    expect(root.textContent).toContain("scan this code");
+    expect(button("Copy link").disabled).toBe(true);
+    expect(root.querySelector("a.open")!.hasAttribute("href")).toBe(false);
+    deliver(pending);
+
+    await says("Waiting for your wallet");
+    expect(button("Copy link").disabled).toBe(false);
+  });
+
+  it("names the owner of the WalletConnect client, and its licenses, where the client is used", () => {
+    const { root, button } = open({ hasExtension: true });
+    const notice = root.querySelector<HTMLAnchorElement>("a.notice")!;
+
+    expect(notice.closest("footer")!.hidden).toBe(true);
+    button("phone").click();
+
+    expect(notice.closest("footer")!.hidden).toBe(false);
+    expect(notice.textContent).toBe("Portions © 2025 Reown, Inc. All Rights Reserved");
+    expect(notice.href).toMatch(/\/walletconnect-client\.LICENSES\.txt$/);
+  });
+
   it("withdraws a code that arrives after closing", async () => {
     const late = pendingSession();
     let deliver!: (session: PendingSession) => void;

@@ -47,20 +47,30 @@ const connection = "dist/standalone/wallet-connection.js";
 const version = createHash("sha256").update(readFileSync("dist/standalone/walletconnect-client.js")).digest("hex").slice(0, 12);
 writeFileSync(connection, readFileSync(connection, "utf8").replace("walletconnect-client.js", `walletconnect-client.js?v=${version}`));
 
+const OPEN = /^\(?(MIT|Apache-2\.0|0BSD|BSD-|ISC)/;
+/** Reown's terms ask for this notice and a copy of the license wherever the client is used. */
+const REOWN = "WALLETCONNECT COMMUNITY LICENSE AGREEMENT";
+const REOWN_NOTICE = "Portions © 2025 Reown, Inc. All Rights Reserved";
+
 /** The license text of every package whose code is in a bundle. */
 function licenses(bundles) {
   const inputs = bundles.flatMap(({ metafile: { outputs } }) => Object.values(outputs))
     .flatMap(({ inputs }) => Object.entries(inputs))
     .filter(([path, { bytesInOutput }]) => bytesInOutput > 0 && path.includes("node_modules/"));
   const folders = new Set(inputs.map(([path]) => path.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+/)[0]));
-  return [...folders].sort().map((folder) => {
+  const users = new Map();
+  for (const folder of [...folders].sort()) {
     const { name, version, license } = JSON.parse(readFileSync(`${folder}/package.json`, "utf8"));
-    if (!/^\(?(MIT|Apache-2\.0|0BSD|BSD-|ISC)/.test(license ?? "")) throw new Error(`${name}@${version}: license ${license}`);
     const file = readdirSync(folder).find((entry) => /^licen[sc]e/i.test(entry));
-    return `${name}@${version} (${license})\n\n${file ? readFileSync(`${folder}/${file}`, "utf8").trim() : ""}`.trim();
-  }).join(`\n\n${"-".repeat(72)}\n\n`) + "\n";
+    const text = file ? readFileSync(`${folder}/${file}`, "utf8").replaceAll("\r\n", "\n").trim() : "";
+    if (!OPEN.test(license ?? "") && !text.includes(REOWN)) throw new Error(`${name}@${version}: license ${license}`);
+    const title = text.includes(REOWN) ? "WalletConnect Community License" : license;
+    users.set(text, [...users.get(text) ?? [], `${name}@${version} (${title})`]);
+  }
+  return [REOWN_NOTICE, ...[...users].map(([text, names]) => `${names.join("\n")}\n\n${text}`.trim())]
+    .join(`\n\n${"-".repeat(72)}\n\n`) + "\n";
 }
 
 const text = licenses(bundles);
 writeFileSync("dist/walletconnect-client.LICENSES.txt", text);
-writeFileSync("dist/standalone/LICENSES.txt", text);
+writeFileSync("dist/standalone/walletconnect-client.LICENSES.txt", text);

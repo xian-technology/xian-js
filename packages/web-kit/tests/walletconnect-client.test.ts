@@ -67,8 +67,8 @@ describe("walletConnectClient", () => {
   });
 
   it.each([
-    [{ code: 5000, message: "User rejected." }, "Your wallet declined the connection. It has to use the network xian-local."],
-    [{ code: 5100, message: "Unsupported chains." }, "Your wallet declined the connection. It has to use the network xian-local."],
+    [{ code: 5000, message: "User rejected." }, "Your wallet declined the connection. If you did not decline it, check that the wallet uses the network xian-local."],
+    [{ code: 5100, message: "Unsupported chains." }, "Your wallet uses another network. Switch it to xian-local and try again."],
     [new Error("Proposal expired"), "The code has expired."],
     [new Error("socket hang up"), "socket hang up"]
   ])("says why a wallet did not connect: %o", async (error, message) => {
