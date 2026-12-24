@@ -69,7 +69,7 @@ install none of its packages.
 The client is under the WalletConnect Community License, not under this
 package's MIT license: Portions © 2025 Reown, Inc. All Rights Reserved. Whoever
 runs a site with it accepts those terms. They need a commercial license above
-500 monthly active users or 2.5 million relay calls a month, ask for this
+500 monthly active users or 2.5 million RPC calls a month, ask for this
 notice and a copy of the license, and allow the client only with Reown's
 network. The dialog shows the notice and links it to
 `walletconnect-client.LICENSES.txt`, which Vite puts into the site's build;
