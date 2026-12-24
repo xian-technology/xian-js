@@ -474,8 +474,8 @@ same flows interactively.
   discovery helpers.
 - `packages/types/` — shared TypeScript types used across packages.
 - `packages/web-kit/` — `@xian-tech/web-kit`: shared browser-app helpers for
-  wallet connection, RPC client persistence, formatting, toasts, and React
-  integration.
+  wallet connection (browser extension or WalletConnect), RPC client
+  persistence, formatting, toasts, and React integration.
 - `examples/` — runnable integration examples that exercise the public
   packages.
   - `browser-dapp/` — dapp-side playground for reads, provider calls,

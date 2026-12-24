@@ -14,6 +14,8 @@ import {
   type XianWalletInfo
 } from "@xian-tech/provider";
 
+import { createWalletConnection, type WalletConnectOptions } from "./walletconnect.js";
+
 export type WalletInfo = XianWalletInfo;
 export type CallIntent = XianTransactionIntent;
 
@@ -46,9 +48,24 @@ function walletFromRecord(
   return record ? InjectedXianWallet.fromRecord(record) : undefined;
 }
 
+let connection: InjectedXianWallet | undefined;
+
+/**
+ * Offer WalletConnect next to the browser extension. From then on this site's
+ * wallet is the one the user picks when connecting, and there always is one to
+ * connect. Without a project ID only the extension is offered.
+ */
+export function enableWalletConnect(options: WalletConnectOptions): void {
+  if (options.projectId) connection = new InjectedXianWallet(createWalletConnection(options));
+}
+
+/** The site's wallet: the user's pick with WalletConnect enabled, the injected one otherwise. */
 export function getInjectedWallet(
   options?: FindInjectedXianProviderOptions
 ): InjectedXianWallet | undefined {
+  if (connection && !options?.target && !options?.id && !options?.predicate) {
+    return connection;
+  }
   const target = resolveTarget(options?.target);
   if (!target) {
     return undefined;
@@ -61,14 +78,14 @@ export function getInjectedWallet(
 export async function waitForInjectedWallet(
   options?: WaitForInjectedXianProviderOptions
 ): Promise<InjectedXianWallet | undefined> {
+  const existing = getInjectedWallet(options);
+  if (existing) {
+    return existing;
+  }
+
   const target = resolveTarget(options?.target);
   if (!target) {
     return undefined;
-  }
-
-  const existing = getInjectedWallet({ ...options, target });
-  if (existing) {
-    return existing;
   }
 
   const providerRecord = await waitForInjectedXianProvider({ ...options, target });

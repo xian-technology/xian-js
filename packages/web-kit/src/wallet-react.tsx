@@ -10,7 +10,9 @@ import {
 } from "react";
 import type { InjectedXianWallet, XianInjectionTarget } from "@xian-tech/provider";
 
+import { ConnectionClosedError } from "./connect-dialog.js";
 import {
+  disconnectWallet,
   getAccounts,
   getInjectedWallet,
   getWalletInfo,
@@ -37,6 +39,7 @@ export interface WalletState {
 
 export interface WalletContextValue extends WalletState {
   connect: () => Promise<string | null>;
+  disconnect: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -91,7 +94,7 @@ export function useXianWallet(
         connecting: false,
         info,
         account,
-        chainId: info.chainId ?? current.chainId,
+        chainId: info.chainId ?? (account ? current.chainId : null),
         error: null,
         status: account ? "connected" : "idle"
       }));
@@ -158,6 +161,10 @@ export function useXianWallet(
         void refresh();
         return account;
       } catch (error) {
+        if (error instanceof ConnectionClosedError) {
+          setState((current) => ({ ...current, connecting: false }));
+          return null;
+        }
         setState((current) => ({
           ...current,
           connecting: false,
@@ -173,6 +180,11 @@ export function useXianWallet(
     connectInFlight.current = pending;
     return pending;
   }, [options?.injectionTimeoutMs, options?.target, refresh]);
+
+  const disconnect = useCallback(async () => {
+    await disconnectWallet({ target: options?.target }).catch(() => {});
+    await refresh();
+  }, [options?.target, refresh]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -222,8 +234,8 @@ export function useXianWallet(
   }, [options?.target, refresh, state.wallet]);
 
   return useMemo<WalletContextValue>(
-    () => ({ ...state, connect, refresh }),
-    [state, connect, refresh]
+    () => ({ ...state, connect, disconnect, refresh }),
+    [state, connect, disconnect, refresh]
   );
 }
 

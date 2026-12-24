@@ -12,8 +12,9 @@ Current packages:
   helpers, and a simple reference implementation
 - `@xian-tech/types`: shared transaction, signer, number, and broadcast-mode
   types and dependency-free runtime primitives consumed by the other packages
-- `@xian-tech/web-kit`: shared browser-app helpers for wallet connection, RPC
-  client persistence, formatting, toasts, and React integration
+- `@xian-tech/web-kit`: shared browser-app helpers for wallet connection
+  (browser extension or WalletConnect), RPC client persistence, formatting,
+  toasts, and React integration
 - `examples/browser-dapp`: a runnable browser-side integration example that
   exercises the public package surface
 
