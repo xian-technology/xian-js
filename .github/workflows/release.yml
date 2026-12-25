@@ -26,6 +26,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       xian_contracting_repository: ${{ steps.resolve.outputs.xian_contracting_repository }}
       xian_contracting_ref: ${{ steps.resolve.outputs.xian_contracting_ref }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: Check out release tag
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -33,6 +34,13 @@ jobs:
           fetch-depth: 0
           path: xian-js
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref }}
+
+      - name: Read release notes
+        id: notes
+        uses: xian-technology/xian-meta/.github/actions/release-notes@c9971a845320d885aacc4932731b96a7df353261 # main
+        with:
+          tag: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          file: xian-js/CHANGELOG.md
 
       - name: Check out release tooling
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
@@ -235,20 +243,17 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ needs.release-context.outputs.notes }}
           RELEASE_TAG: ${{ needs.release-context.outputs.release_tag }}
           RELEASE_VERSION: ${{ needs.release-context.outputs.version }}
           WEB_KIT_PUBLISHED: ${{ needs.publish.outputs.web_kit_published }}
         run: |
           release_flags=()
-          release_notes=()
           if [[ "${RELEASE_TAG}" == *"-"* ]]; then
             release_flags+=(--prerelease)
           fi
           if [[ "${WEB_KIT_PUBLISHED}" != "true" ]]; then
-            release_notes+=(
-              --notes
-              $'NPM publish status:\n\n- Published to npm: `@xian-tech/client`, `@xian-tech/dex`, `@xian-tech/provider`, and `@xian-tech/types`.\n- Attached as a validated release artifact: `@xian-tech/web-kit`. npm publish for this package is blocked by npm package trusted-publisher/token permissions.\n'
-            )
+            RELEASE_NOTES+=$'\nNPM publish status:\n\n- Published to npm: `@xian-tech/client`, `@xian-tech/dex`, `@xian-tech/provider`, and `@xian-tech/types`.\n- Attached as a validated release artifact: `@xian-tech/web-kit`. npm publish for this package is blocked by npm package trusted-publisher/token permissions.\n'
           fi
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" release-dist/* \
@@ -259,7 +264,6 @@ jobs:
               --repo "${GITHUB_REPOSITORY}" \
               --verify-tag \
               --title "xian-js ${RELEASE_VERSION}" \
-              --generate-notes \
-              "${release_notes[@]}" \
+              --notes "$RELEASE_NOTES" --generate-notes \
               "${release_flags[@]}"
           fi

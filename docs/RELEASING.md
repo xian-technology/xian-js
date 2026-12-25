@@ -34,32 +34,6 @@ This repo is not lockstepped with `xian-wallet-browser`.
 - when the wallet repo needs a newer SDK release, it updates its dependency
   versions explicitly and then ships its own tag
 
-## Next Breaking SDK Release
-
-The VM-only runtime cleanup is a breaking SDK release. The old
-`getContract(...)` alias has been removed from `@xian-tech/client`. Consumers
-must use the explicit artifact APIs:
-
-- `getContractSource(contract)` for canonical contract source
-- `getContractIr(contract)` for Xian VM IR
-
-Automatic chi supplies the simulated `chi_used` plus a fixed
-`CHI_ESTIMATE_MARGIN` of 2 chi, capped at `MAX_TX_CHI` (200,000), through the
-new `chiToSupply(estimated)` helper. The old configurable chi headroom
-rule is removed: `suggestChiSupplied`, `DEFAULT_CHI_MARGIN`,
-`DEFAULT_MIN_CHI_HEADROOM`, the `ChiHeadroomOptions` type, the
-`chiMargin`/`minChiHeadroom` client and `buildTx` options, the `estimateChi`
-options argument and the `suggested` field of `EstimateChiResult`. Callers
-supply `chiToSupply(estimated)` (or let `buildTx`/`sendTx` estimate).
-
-Release checklist:
-
-- tag as the next breaking pre-1.0 version, for example `v0.2.0`
-- update every publishable package version to the tag version before tagging
-- call out the removed `getContract(...)` alias, the removed chi headroom
-  API and the fixed 2-chi estimate margin (`chiToSupply`) in release notes
-- update downstream examples and wallet dependencies before publishing
-
 ## Tag Workflow
 
 1. Update the root and every publishable package manifest to the intended
@@ -76,11 +50,13 @@ Release checklist:
    with that version. Commit the exact pin and npm lockfile, including the
    tarball URL and integrity hash. Keep the client's optional peer range
    compatible with the tested version.
-4. Run `node scripts/release-context.mjs validate-manifest`.
-5. Run `npm ci`, `npm audit --include=dev --audit-level=info`,
+4. Run `python3 ../xian-meta/scripts/changelog.py release X.Y.Z`. It dates the entries under
+   `Unreleased` in `CHANGELOG.md`, which become the release notes.
+5. Run `node scripts/release-context.mjs validate-manifest`.
+6. Run `npm ci`, `npm audit --include=dev --audit-level=info`,
    `npm run test:compiler`, and `npm run validate`.
-6. Commit the release version and manifest changes from a clean tree.
-7. Create and push a tag in the form `vX.Y.Z`.
+7. Commit the release version and manifest changes from a clean tree.
+8. Create and push a tag in the form `vX.Y.Z`.
 
 If npm package-side permissions blocked one package after a tag was already
 validated, fix the package trusted publisher in npm and run the `Release`
