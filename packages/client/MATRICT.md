@@ -55,7 +55,7 @@ error and must prevent submission.
 | `create` | None | Fresh encrypted backup |
 | `invoice` | Backup | One-time invoice containing two independent output descriptors |
 | `restore`, `balance` | Backup | Backup and last cached balance and note count |
-| `sync` | Backup and finalized history | Updated encrypted backup, balance in atoms, unspent note count |
+| `sync` | Backup and finalized history | Updated encrypted backup, balance in atoms, unspent note count, and `spendable`: the largest amount one payment can move |
 | `deposit` | Backup, history, decimal atomic amount, optional recipient invoice | Updated backup and unsigned public fee-payer contract call |
 | `transfer` | Backup, history, decimal atomic amount and recipient invoice | Updated backup and unsigned pay call |
 | `withdraw` | Backup, history, decimal atomic amount and 64-character lowercase recipient account | Updated backup and unsigned withdraw call |

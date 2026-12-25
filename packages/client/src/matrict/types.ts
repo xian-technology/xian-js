@@ -48,6 +48,8 @@ export type MatRiCTResponse =
       backup?: MatRiCTBackup;
       invoice?: string;
       balance?: string;
+      /** Atoms one payment can move at most, known after a scan. */
+      spendable?: string;
       note_count?: number;
       transaction?: MatRiCTTransaction;
       operation?: "deposit" | "pay" | "withdraw";

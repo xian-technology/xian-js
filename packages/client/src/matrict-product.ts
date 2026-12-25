@@ -30,6 +30,72 @@ export interface PrivatePaymentScope {
 
 export type PrivatePaymentOperation =
   "allowance" | "deposit" | "transfer" | "withdraw";
+
+/**
+ * What each pool call needs, rounded up a little. The proof and the record have a fixed size,
+ * so the cost hardly moves: 5,434, 43,711 and 43,648 chi measured on 25 December 2026.
+ */
+export const PRIVATE_PAYMENT_CHI = {
+  deposit: 5_600,
+  transfer: 44_000,
+  withdraw: 44_000,
+} as const satisfies Record<Exclude<PrivatePaymentOperation, "allowance">, number>;
+
+export interface PrivatePaymentText {
+  title: string;
+  /** What becomes public, or why the step is needed. */
+  note: string;
+  /** Said once the transaction is final. */
+  done: string;
+}
+const PAYMENT_TEXT: Record<PrivatePaymentOperation, PrivatePaymentText> = {
+  allowance: {
+    title: "Step 1 of 2: give permission",
+    note: "This lets the private pool take exactly this amount from your public account. Nothing moves yet.",
+    done: "Step 1 is done. Continue with step 2 to add the XIAN.",
+  },
+  deposit: {
+    title: "Step 2 of 2: add XIAN",
+    note: "Your account and this amount are public. What you do with the XIAN afterwards is private.",
+    done: "Done. The XIAN is in the private balance.",
+  },
+  transfer: {
+    title: "Pay privately",
+    note: "The amount and the receiver stay private. The account that pays the fee and the time are public.",
+    done: "Payment sent.",
+  },
+  withdraw: {
+    title: "Withdraw XIAN",
+    note: "The amount and the receiving account are public.",
+    done: "Done. The XIAN is on the public account.",
+  },
+};
+const EMPTY_PAYMENT_TEXT: Partial<Record<PrivatePaymentOperation, PrivatePaymentText>> = {
+  allowance: {
+    title: "Remove the permission",
+    note: "The private pool can then no longer take XIAN from your public account.",
+    done: "Permission removed.",
+  },
+  deposit: {
+    title: "Prepare for spending",
+    note: "A payment always uses two private pieces. This adds an empty second one, and costs only the network fee.",
+    done: "Done. You can spend your private XIAN now.",
+  },
+};
+/** The same words in every wallet. */
+export function describePrivatePayment({ op, amount }: { op: PrivatePaymentOperation; amount: string }): PrivatePaymentText {
+  return (amount === "0" ? EMPTY_PAYMENT_TEXT[op] : undefined) ?? PAYMENT_TEXT[op];
+}
+
+/** The estimate for a pool allowance needs a node; this is what one costs at most (266 chi measured). */
+const ALLOWANCE_CHI = 300;
+
+/** The public XIAN of the account that pays the fee, in atomic units. */
+export interface PublicXian {
+  balance: string;
+  allowance: string;
+}
+
 export interface PrivatePaymentIntent {
   op: PrivatePaymentOperation;
   /** Decimal integer in the native pool's atomic units. */
@@ -40,6 +106,8 @@ export interface PrivatePaymentIntent {
 }
 export interface PrivatePaymentReview extends Omit<PrivatePaymentIntent, "chi"> {
   chi: number;
+  /** Chi per XIAN, or null when the node did not say. */
+  chiRate: number | null;
   id: string;
   sender: string;
   scope: PrivatePaymentScope;
@@ -61,6 +129,7 @@ export interface PrivatePaymentEngineResult {
   backup?: unknown;
   invoice?: string;
   balance?: unknown;
+  spendable?: string;
   transaction?: PrivatePaymentCall;
 }
 export type PrivatePaymentEngineRequest = MatRiCTRequest;
@@ -78,13 +147,22 @@ export interface PrivatePaymentHost {
     request: PrivatePaymentEngineRequest,
   ): Promise<PrivatePaymentEngineResult>;
   feeCap(): Promise<number>;
+  /** Chi per XIAN, only to show what the fee costs. */
+  chiRate?(): Promise<number | null>;
+  /** Public XIAN of the sender. */
+  funds?(): Promise<PublicXian>;
   estimateChi?(sender: string, call: PrivatePaymentCall, maxTxChi: number): Promise<number>;
   send(call: PrivatePaymentCall, chi: number): Promise<PrivatePaymentReceipt>;
 }
 
+/** What a person is told when a single note stops a payment. Wallets offer the empty deposit next to it. */
+export const PRIVATE_XIAN_ONE_PIECE = "Your private XIAN is in one piece, and a payment needs two. Prepare it for spending first.";
+
 /** The engine's own words are a contract: every implementation answers with them, and tools tell errors apart by them. */
 const ENGINE_ERRORS = new Map([
-  ["two independently funded unspent notes covering this amount are required", "Not enough private XIAN: two notes from separate transactions must cover this amount."],
+  ["private balance does not cover this amount", "Not enough private XIAN for this amount."],
+  ["a second private note is required", PRIVATE_XIAN_ONE_PIECE],
+  ["no two private notes cover this amount", "Your balance covers this amount, but one payment cannot. Send a smaller amount."],
   ["at least 100 distinct funded ledger notes are required", "The private pool is still too small to hide a payment. It needs at least 100 notes."],
   ["wallet password, backup or scope is incorrect", "That password is not right, or the backup belongs to another network."],
   ["one-time invoice has already been used", "This invoice has already been used. Ask for a new one."],
@@ -237,6 +315,40 @@ function packedBackup(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** Chi in atomic XIAN, rounded up to whole cents so that the text stays short. */
+function feeAtoms(chi: number, chiRate: number): bigint {
+  return BigInt(Math.ceil((chi * 100) / chiRate)) * 1_000_000n;
+}
+
+/** Who a payment goes to. A withdrawal without an account goes to the wallet's own one. */
+function paymentDestination({ op, recipient }: PrivatePaymentIntent, sender: string): string {
+  if (op === "allowance" && recipient) throw Error("Invalid payment destination");
+  if (op === "transfer" && !recipient) throw Error("Enter the invoice of the receiver.");
+  if (op !== "withdraw") return recipient;
+  const account = recipient || sender;
+  if (!/^[0-9a-f]{64}$/.test(account)) throw Error("This is not the address of a XIAN account.");
+  return account;
+}
+function requirePublicXian({ op, amount }: PrivatePaymentIntent, chi: number, chiRate: number, funds: PublicXian): void {
+  const deposits = op === "deposit" || (op === "allowance" && amount !== "0");
+  // The deposit follows its allowance: checking both at once spares the fee of the first.
+  const fee = feeAtoms(op === "allowance" && deposits ? chi + PRIVATE_PAYMENT_CHI.deposit : chi, chiRate);
+  const moved = deposits ? BigInt(amount) : 0n;
+  if (BigInt(funds.balance) >= moved + fee) return;
+  const has = `Your public account has ${formatPrivateXianAmount(funds.balance)} XIAN.`;
+  const cost = formatPrivateXianAmount(String(fee));
+  throw Error(
+    moved
+      ? `${has} You need ${formatPrivateXianAmount(amount)} XIAN, plus up to ${cost} XIAN for network fees.`
+      : `${has} The network fee can be up to ${cost} XIAN.`,
+  );
+}
+
+/** Zero revokes an allowance. An empty deposit to oneself adds the second note a payment needs. */
+function mayBeEmpty({ op, recipient }: Pick<PrivatePaymentIntent, "op" | "recipient">): boolean {
+  return op === "allowance" || (op === "deposit" && !recipient);
+}
+
 export class PrivatePaymentSession {
   private review: {
     view: PrivatePaymentReview;
@@ -324,13 +436,14 @@ export class PrivatePaymentSession {
     const { height, history } = await this.host.history();
     const result = await this.run("sync", password, previous, { history });
     const backup = await this.save(previous, result.backup ?? previous);
-    return { height, history, backup, balance: result.balance };
+    return { height, backup, balance: result.balance, spendable: result.spendable };
   }
-  balance(password: string): Promise<{ height: string; balance: unknown }> {
+  balance(password: string): Promise<{ height: string; balance: unknown; spendable?: string }> {
     return this.exclusive(async () => {
-      const { height, backup, balance } = await this.sync(password);
+      const { height, backup, balance, spendable } = await this.sync(password);
       return {
         height,
+        ...(spendable === undefined ? {} : { spendable }),
         balance:
           balance ?? (await this.run("balance", password, backup)).balance,
       };
@@ -347,7 +460,7 @@ export class PrivatePaymentSession {
       this.review = null;
       if (
         !/^(0|[1-9][0-9]{0,19})$/.test(intent.amount) ||
-        (intent.amount === "0" && intent.op !== "allowance") ||
+        (intent.amount === "0" && !mayBeEmpty(intent)) ||
         BigInt(intent.amount) > 0x7fffffffffffffffn
       )
         throw Error("Invalid positive atomic XIAN amount");
@@ -358,17 +471,12 @@ export class PrivatePaymentSession {
       } else if (!Number.isSafeInteger(intent.chi) || intent.chi < 1) {
         throw Error("Enter an exact positive maximum chi");
       }
-      if (
-        (!intent.recipient &&
-          intent.op !== "deposit" &&
-          intent.op !== "allowance") ||
-        (intent.op === "allowance" && !!intent.recipient) ||
-        (intent.op === "withdraw" && !/^[0-9a-f]{64}$/.test(intent.recipient))
-      )
-        throw Error("Invalid payment destination");
+      intent.recipient = paymentDestination(intent, this.host.sender);
       const backup = await this.stored();
       const maxTxChi = await this.host.feeCap();
       requirePrivatePaymentChi(intent.chi === "estimate" ? 1 : intent.chi, maxTxChi);
+      const chiRate = await this.chiRate();
+      await this.checkFunds(intent, chiRate);
       const { height, history } = await this.host.history();
       let call: PrivatePaymentCall,
         saved = backup;
@@ -422,6 +530,7 @@ export class PrivatePaymentSession {
       const view = {
         ...intent,
         chi: budget,
+        chiRate,
         recipient:
           intent.op === "allowance" ? this.host.scope.pool : intent.recipient,
         id: globalThis.crypto.randomUUID(),
@@ -431,6 +540,26 @@ export class PrivatePaymentSession {
       };
       this.review = { view, call, backup: saved };
       return { ...view, scope: { ...view.scope } };
+    });
+  }
+  /** A node that cannot tell the rate does not stop the payment: the review then shows chi alone. */
+  private async chiRate(): Promise<number | null> {
+    return (await this.host.chiRate?.().catch(() => null)) ?? null;
+  }
+  /** Only a hint, before the slow proof: the node still decides about the payment itself. */
+  private async checkFunds(intent: PrivatePaymentIntent, chiRate: number | null): Promise<void> {
+    const funds = chiRate ? await this.host.funds?.().catch(() => null) : null;
+    if (chiRate && funds)
+      requirePublicXian(intent, intent.chi === "estimate" ? ALLOWANCE_CHI : intent.chi, chiRate, funds);
+  }
+  /** What the pool may take from the sender now. The fee cap is read first because that verifies the node. */
+  allowance(): Promise<string> {
+    return this.exclusive(async () => {
+      await this.host.feeCap();
+      if (!this.host.funds) throw Error("Cannot read the public allowance");
+      const { allowance } = await this.host.funds();
+      await this.host.current();
+      return allowance;
     });
   }
   approve(id: string): Promise<PrivatePaymentReceipt> {
@@ -572,8 +701,9 @@ export interface PrivateWalletIdentity {
   lease: string;
 }
 export type PrivateWalletCommand =
-  | { action: "status" }
-  | { action: "configure"; file: string }
+  | { action: "status" | "allowance" }
+  /** Without a file, the profile is read from the node the wallet uses. The person must have agreed to trust it. */
+  | { action: "configure"; file?: string }
   | { action: "create" | "invoice" | "balance"; password: string }
   | { action: "restore"; password: string; file: string }
   | {
@@ -587,12 +717,17 @@ export type PrivateWalletCommand =
   | { action: "approve"; id: string };
 export interface PrivateWalletResult {
   pendingHash?: string;
+  /** The node the wallet uses, which is the one to trust. */
+  node?: string;
+  /** Atomic XIAN the pool may take from the public account. */
+  allowance?: string;
   configured?: boolean;
   exists?: boolean;
   scope?: PrivatePaymentScope;
   invoice?: string;
   backup?: string;
   balance?: unknown;
+  spendable?: string;
   height?: string;
   review?: PrivatePaymentReview;
   receipt?: PrivatePaymentReceipt;
@@ -606,6 +741,10 @@ export interface PrivateWalletPlatform {
     next: StoredPrivateProfile,
   ): Promise<void>;
   feeCap(pin: PrivateNodePin): Promise<number>;
+  chiRate?(): Promise<number | null>;
+  funds?(sender: string): Promise<PublicXian>;
+  /** Reads the private pool of a node the person has decided to trust. */
+  discover?(rpcUrl: string): Promise<Pick<PrivateNodePin, "chain_id" | "pool_id" | "first_block_hash">>;
   history(pin: PrivateNodePin): ReturnType<PrivatePaymentHost["history"]>;
   execute: PrivatePaymentHost["execute"];
   /** Choose the pinned node locally, then guard immediately before disclosing the public allowance. */
@@ -652,6 +791,15 @@ export class PrivateWalletProduct {
     );
     return run;
   }
+  private async selectedNode(rpcUrl: string): Promise<PrivateNodePin> {
+    if (!this.platform.discover) throw Error("Choose a network profile file.");
+    return {
+      version: 1,
+      trust: "validating-node",
+      rpc_url: rpcUrl,
+      ...(await this.platform.discover(rpcUrl)),
+    };
+  }
   private async dispatch(
     cmd: PrivateWalletCommand,
     revision: number,
@@ -660,10 +808,15 @@ export class PrivateWalletProduct {
       user = await host.identity(),
       identity = JSON.stringify(user);
     const record = await host.read(user.network);
+    const bound =
+      !!record &&
+      record.pin.rpc_url === new URL(user.rpcUrl).href &&
+      (!user.expectedChain || user.expectedChain === record.pin.chain_id);
     if (cmd.action === "status")
       return {
         ...(record?.pending ? { pendingHash: record.pending.hash } : {}),
-        configured: !!record,
+        node: user.rpcUrl,
+        configured: bound,
         exists: !!record?.backup,
         ...(record
           ? {
@@ -676,12 +829,15 @@ export class PrivateWalletProduct {
           : {}),
       };
     if (cmd.action === "configure" || cmd.action === "restoreOffline") {
-      if (record?.pending)
+      // Another node of the same pool can finish the payment, so choosing one stays possible.
+      if (record?.pending && cmd.action === "restoreOffline")
         throw Error(
           "Resolve the previously approved private transaction before changing the profile",
         );
       const pin = parsePrivateNodePin(
-        cmd.action === "configure" ? cmd.file : cmd.profile,
+        cmd.action === "configure"
+          ? (cmd.file ?? (await this.selectedNode(user.rpcUrl)))
+          : cmd.profile,
       );
       if (
         pin.rpc_url !== new URL(user.rpcUrl).href ||
@@ -691,7 +847,7 @@ export class PrivateWalletProduct {
           "Private profile does not match the selected wallet network",
         );
       if (
-        record?.backup &&
+        (record?.backup || record?.pending) &&
         (record.pin.chain_id !== pin.chain_id ||
           record.pin.pool_id !== pin.pool_id ||
           record.pin.first_block_hash !== pin.first_block_hash)
@@ -722,6 +878,7 @@ export class PrivateWalletProduct {
       if (identity !== JSON.stringify(await host.identity()))
         throw Error("Wallet changed during network verification");
       await host.save(user.network, record, {
+        ...(record?.pending ? { pending: record.pending } : {}),
         network: user.network,
         pin,
         backup,
@@ -731,15 +888,10 @@ export class PrivateWalletProduct {
     }
     if (!record)
       throw Error(
-        "Private XIAN is disabled. Configure a trusted validating node first.",
+        "Private XIAN is disabled. Turn it on first.",
       );
-    if (
-      record.pin.rpc_url !== new URL(user.rpcUrl).href ||
-      (user.expectedChain && user.expectedChain !== record.pin.chain_id)
-    )
-      throw Error(
-        "Reconfigure the private profile for the selected wallet network",
-      );
+    if (!bound)
+      throw Error("Private XIAN was turned on for another node. Turn it on again for this one.");
     const pinKey = JSON.stringify(record.pin);
     const guard = async (requireNoPending = false) => {
       const currentIdentity = await host.identity();
@@ -807,6 +959,8 @@ export class PrivateWalletProduct {
           await guard(true);
           return limit;
         },
+        ...(host.chiRate ? { chiRate: () => host.chiRate!() } : {}),
+        ...(host.funds ? { funds: () => host.funds!(user.sender) } : {}),
         history: () => host.history(record.pin),
         execute: (req) => host.execute(req),
         estimateChi: estimateChi && (async (sender, call, maxTxChi) => {
@@ -847,6 +1001,8 @@ export class PrivateWalletProduct {
         return { backup: await session.exportBackup() };
       case "invoice":
         return { invoice: await session.invoice(cmd.password) };
+      case "allowance":
+        return { allowance: await session.allowance() };
       case "balance":
         return await session.balance(cmd.password);
       case "prepare":
@@ -859,6 +1015,22 @@ export class PrivateWalletProduct {
         return {};
     }
   }
+}
+
+function atoms(value: unknown): string {
+  if (value == null) return "0";
+  return parsePrivateXianAmount(fixedValueText(value) ?? String(value), 8, true);
+}
+/** Reads what the public account holds and what the pool may take from it. */
+export async function readPublicXian(
+  read: (contract: string, variable: string, keys: string[]) => Promise<unknown>,
+  sender: string,
+): Promise<PublicXian> {
+  const [balance, allowance] = await Promise.all([
+    read("currency", "balances", [sender]),
+    read("currency", "approvals", [sender, "con_native_shielded_pool"]),
+  ]);
+  return { balance: atoms(balance), allowance: atoms(allowance) };
 }
 
 export function privateHistoryOptions(pin: PrivateNodePin) {

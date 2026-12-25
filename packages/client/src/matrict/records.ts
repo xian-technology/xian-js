@@ -87,7 +87,22 @@ export function inspect(record: unknown) {
   return { ...base, operation: "pay" as const };
 }
 
-function inputs(notes: Owned[], target: bigint): [Owned, Owned] {
+const total = (notes: Owned[]) => notes.reduce((sum, n) => sum + n.amount, 0n);
+
+/** The most one payment can move: it spends exactly two notes, so a single note moves nothing. */
+export function spendable(notes: Owned[]): bigint {
+  if (notes.length < 2) return 0n;
+  const largest = [...notes].sort((a, b) => (a.amount > b.amount ? -1 : 1));
+  return total(largest.slice(0, 2));
+}
+
+function whyNotCovered(notes: Owned[], target: bigint): string {
+  if (total(notes) < target) return "private balance does not cover this amount";
+  if (notes.length < 2) return "a second private note is required";
+  return "no two private notes cover this amount";
+}
+
+export function inputs(notes: Owned[], target: bigint): [Owned, Owned] {
   const sorted = [...notes].sort((a, b) =>
     a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : a.index - b.index,
   );
@@ -109,10 +124,7 @@ function inputs(notes: Owned[], target: bigint): [Owned, Owned] {
     }
     r--;
   }
-  if (!best)
-    throw Error(
-      "two independently funded unspent notes covering this amount are required",
-    );
+  if (!best) throw Error(whyNotCovered(notes, target));
   return best;
 }
 function enrollable(invoice: Recipient[], scan: Scan) {

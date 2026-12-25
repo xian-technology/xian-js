@@ -2,7 +2,7 @@ import { requireBackupPassword } from "../backup-key.js";
 import { fixedHex, hex, random, scopeBytes } from "./bytes.js";
 import { emptyCache, freshRecipient, invoice, lock, unlock } from "./crypto.js";
 import { scanHistory, type Scan } from "./history.js";
-import { inspect, prepare } from "./records.js";
+import { inspect, prepare, spendable } from "./records.js";
 import type {
   MatRiCTRequest,
   MatRiCTResponse,
@@ -10,7 +10,7 @@ import type {
 } from "./types.js";
 export * from "./types.js";
 export { createMatRiCTProver } from "./prover.js";
-export { loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "./rpc.js";
+export { discoverMatRiCTPool, loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "./rpc.js";
 export type { MatRiCTHistoryOptions, MatRiCTTrust } from "./rpc.js";
 
 export async function executeMatRiCTWallet(
@@ -78,6 +78,7 @@ export async function executeMatRiCTWallet(
       backup,
       balance: scan.cache.balance,
       note_count: scan.cache.note_count,
+      spendable: spendable(scan.owned).toString(),
       ...(transaction ? { transaction } : {}),
     };
   } catch (e) {

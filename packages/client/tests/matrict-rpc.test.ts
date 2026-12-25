@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "../src/matrict/rpc.js";
+import { discoverMatRiCTPool, loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "../src/matrict/rpc.js";
 const scope = {
   chain_id: "local",
   pool: "con_native_shielded_pool",
@@ -93,6 +93,14 @@ it("checks operator pins and paginates only public chain indices", async () => {
   expect(h.notes.length).toBe(2);
   expect(h.spent).toEqual(["ab".repeat(32)]);
   expect(h.height).toBe(4);
+});
+it("finds the pool of a node, and says when the network has none", async () => {
+  const found = (fetch: typeof globalThis.fetch) => discoverMatRiCTPool({ rpcUrl: opts.rpcUrl, fetch });
+  expect(await found(validator())).toEqual({ chain_id: scope.chain_id, pool_id: scope.pool_id, first_block_hash });
+  await expect(found(validator({ enabled: false }))).rejects.toThrow("This network has no private XIAN.");
+  await expect(found(validator({ suite: "other" }))).rejects.toThrow("This network has no private XIAN.");
+  await expect(found(validator({ chain_id: "other" }))).rejects.toThrow();
+  await expect(found(validator({ pool_id: "short" }))).rejects.toThrow();
 });
 it("fails on wrong genesis, suite, capability, app hash, successor and malformed pages", async () => {
   await expect(

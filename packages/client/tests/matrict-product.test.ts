@@ -7,6 +7,7 @@ import {
   parsePrivateXianAmount,
   privateXianInvoiceFingerprint,
   readPrivateXianInvoice,
+  readPublicXian,
 } from "../src/matrict-product.js";
 
 const scope = {
@@ -115,6 +116,101 @@ it("rejects an excessive budget before making a spend record and checks the cap 
 });
 
 describe("private wallet product session", () => {
+  it("tells how much of the balance one payment can use", async () => {
+    const { session } = setup({
+      execute: async (req) => req.op === "create"
+        ? { ok: true, backup: { ciphertext: "box1" } }
+        : { ok: true, backup: { ciphertext: "synced" }, balance: "240", spendable: "0" },
+    });
+    await session.create("test");
+    expect(await session.balance("test")).toEqual({ height: "18", balance: "240", spendable: "0" });
+  });
+  it("prepares a single note for spending with an empty deposit to oneself", async () => {
+    const { session } = setup({
+      execute: async (req) => req.op === "create"
+        ? { ok: true, backup: { ciphertext: "box1" } }
+        : { ok: true, backup: { ciphertext: "next" }, transaction: { contract: scope.pool, function: "deposit", kwargs: { record: publicRecord("deposit") } } },
+    });
+    await session.create("test");
+    expect(await session.prepare("test", { op: "deposit", amount: "0", recipient: "", chi: 5600 })).toMatchObject({ op: "deposit", amount: "0" });
+    for (const op of ["transfer", "withdraw"] as const)
+      await expect(session.prepare("test", { op, amount: "0", recipient: "a".repeat(64), chi: 1 })).rejects.toThrow(/amount/);
+    await expect(session.prepare("test", { op: "deposit", amount: "0", recipient: "inv", chi: 1 })).rejects.toThrow(/amount/);
+  });
+  it("does not show a review that was cancelled while the rate was read", async () => {
+    const { session } = setup({ chiRate: async () => { session.cancel(); return 500; } });
+    await session.create("test");
+    await expect(session.prepare("test", { op: "transfer", amount: "1", recipient: "inv", chi: 100 })).rejects.toThrow(/cancelled/);
+  });
+  it.each([
+    [async () => 500, 500],
+    [async () => { throw Error("node busy"); }, null],
+    [undefined, null],
+  ])("shows what the fee costs where the node tells the rate (%#)", async (chiRate, expected) => {
+    const { session } = setup(chiRate ? { chiRate } : {});
+    await session.create("test");
+    const review = await session.prepare("test", { op: "transfer", amount: "1", recipient: "inv", chi: 100 });
+    expect(review.chiRate).toBe(expected);
+  });
+  describe("public XIAN for the fee", () => {
+    const xian = (n: number) => String(BigInt(n) * 100_000_000n);
+    const priced = (balance: string, fields: Partial<PrivatePaymentHost> = {}) =>
+      setup({ chiRate: async () => 500, funds: async () => ({ balance, allowance: "0" }), ...fields });
+    it("says what is missing before it builds a payment", async () => {
+      const { session, order } = priced(xian(87));
+      await session.create("test");
+      await expect(session.prepare("test", { op: "transfer", amount: "1", recipient: "inv", chi: 44_000 }))
+        .rejects.toThrow("Your public account has 87 XIAN. The network fee can be up to 88 XIAN.");
+      expect(order).not.toContain("transfer");
+      const enough = priced(xian(88));
+      await enough.session.create("test");
+      await expect(enough.session.prepare("test", { op: "transfer", amount: "1", recipient: "inv", chi: 44_000 })).resolves.toBeTruthy();
+    });
+    it("checks an allowance against the whole deposit, so nobody pays for half of it", async () => {
+      const { session } = priced(xian(41));
+      await session.create("test");
+      const intent = { op: "allowance", amount: xian(30), recipient: "", chi: 300 } as const;
+      await expect(session.prepare("test", intent))
+        .rejects.toThrow("Your public account has 41 XIAN. You need 30 XIAN, plus up to 11.8 XIAN for network fees.");
+      await expect(session.prepare("test", { ...intent, amount: xian(29) })).resolves.toBeTruthy();
+      await expect(session.prepare("test", { ...intent, amount: "0" })).resolves.toBeTruthy();
+    });
+    it("checks a deposit against its own fee only", async () => {
+      const intent = { op: "deposit", amount: "12", recipient: "", chi: 5_600 } as const;
+      const enough = priced("1120000012", {
+        execute: async (req) => req.op === "create"
+          ? { ok: true, backup: { ciphertext: "box1" } }
+          : { ok: true, backup: { ciphertext: "next" }, transaction: { contract: scope.pool, function: "deposit", kwargs: { record: publicRecord("deposit", 12n) } } },
+      });
+      await enough.session.create("test");
+      await expect(enough.session.prepare("test", intent)).resolves.toBeTruthy();
+      const short = priced("1120000011");
+      await short.session.create("test");
+      await expect(short.session.prepare("test", intent)).rejects.toThrow("You need 0.00000012 XIAN, plus up to 11.2 XIAN");
+    });
+    it("leaves the decision to the node when the balance or the rate is unknown", async () => {
+      for (const fields of [{ chiRate: async () => null }, { funds: async () => { throw Error("busy"); } }]) {
+        const { session } = priced("0", fields);
+        await session.create("test");
+        await expect(session.prepare("test", { op: "transfer", amount: "1", recipient: "inv", chi: 44_000 })).resolves.toBeTruthy();
+      }
+    });
+    it.each([
+      [{ __fixed__: "1.5" }, "150000000"],
+      [null, "0"],
+      [0, "0"],
+      [3, "300000000"],
+      ["0.00000002", "2"],
+    ])("reads %j from the currency contract", async (value, atoms) => {
+      const keys: unknown[] = [];
+      const read = async (...key: unknown[]) => { keys.push(key); return value; };
+      expect(await readPublicXian(read, "payer")).toEqual({ balance: atoms, allowance: atoms });
+      expect(keys).toEqual([
+        ["currency", "balances", ["payer"]],
+        ["currency", "approvals", ["payer", "con_native_shielded_pool"]],
+      ]);
+    });
+  });
   it("persists the new private wallet and invoice before exposing either", async () => {
     const { session, order, backup } = setup();
     await session.create("password");
@@ -204,20 +300,33 @@ describe("private wallet product session", () => {
 });
 
 import {
+  describePrivatePayment,
   engineError,
+  type PrivatePaymentOperation,
   parsePrivateNodePin,
   PrivateWalletProduct,
   type PrivateWalletPlatform,
   type StoredPrivateProfile,
 } from "../src/matrict-product.js";
 it.each([
-  ["two independently funded unspent notes covering this amount are required", "Not enough private XIAN: two notes from separate transactions must cover this amount."],
+  ["private balance does not cover this amount", "Not enough private XIAN for this amount."],
+  ["a second private note is required", "Your private XIAN is in one piece, and a payment needs two. Prepare it for spending first."],
+  ["no two private notes cover this amount", "Your balance covers this amount, but one payment cannot. Send a smaller amount."],
   ["use a backup password of at least 12 characters", "Use a password of at least 12 characters."],
   ["invalid encrypted wallet", "This is not a backup of a private wallet."],
   ["finalized note history changed", "finalized note history changed"],
   [undefined, "Private payment failed"],
 ])("explains the engine's %j", (error, text) => {
   expect(engineError(error, "Private payment failed").message).toBe(text);
+});
+it("words an empty deposit and a revoked allowance differently from moving XIAN", () => {
+  const title = (op: PrivatePaymentOperation, amount: string) => describePrivatePayment({ op, amount }).title;
+  expect(title("deposit", "5")).toBe("Step 2 of 2: add XIAN");
+  expect(title("deposit", "0")).toBe("Prepare for spending");
+  expect(title("allowance", "5")).toBe("Step 1 of 2: give permission");
+  expect(title("allowance", "0")).toBe("Remove the permission");
+  expect(describePrivatePayment({ op: "transfer", amount: "5" }).note).toContain("stay private");
+  expect(describePrivatePayment({ op: "withdraw", amount: "5" }).note).toContain("are public");
 });
 it.each(["", '{"version":1', "[]", '{"version":1}'])("says that %j is not a node profile", (raw) => {
   expect(() => parsePrivateNodePin(raw)).toThrow("This is not a validating node profile");
@@ -278,6 +387,7 @@ describe("private product network profile and offline restoration", () => {
       }),
     ).rejects.toThrow("bad password");
     expect(await instance.run({ action: "status" })).toEqual({
+      node: pin.rpc_url,
       configured: false,
       exists: false,
     });
@@ -338,6 +448,50 @@ describe("private product network profile and offline restoration", () => {
     await expect(preparing).rejects.toThrow(/cancel/i);
     await cancelling;
     expect(estimateChi).not.toHaveBeenCalled();
+  });
+  it("enables the pool of the selected node without a profile file", async () => {
+    const found = { chain_id: pin.chain_id, pool_id: pin.pool_id, first_block_hash: pin.first_block_hash };
+    const discover = vi.fn(async () => found);
+    const { instance, history, saved, user } = app({ discover });
+    history.mockResolvedValue({ height: "18", history: { height: 18, block_hash: "c".repeat(64), notes: [], spent: [] } });
+    expect(await instance.run({ action: "configure" })).toEqual({ configured: true, exists: false });
+    expect(discover).toHaveBeenCalledWith(user.rpcUrl);
+    expect(saved()?.pin).toEqual(pin);
+    discover.mockResolvedValue({ ...found, chain_id: "another" });
+    await expect(instance.run({ action: "configure" })).rejects.toThrow(/selected/);
+    expect(saved()?.pin).toEqual(pin);
+    await expect(app().instance.run({ action: "configure" })).rejects.toThrow(/profile/);
+  });
+  it("asks to turn private XIAN on again after the node changed, and keeps the wallet and a pending payment", async () => {
+    const { instance, history, saved, user } = app();
+    history.mockResolvedValue({ height: "18", history: { height: 18, block_hash: "c".repeat(64), notes: [], spent: [] } });
+    await instance.run({ action: "restoreOffline", file: "{}", profile: JSON.stringify(pin), password: "pw" });
+    const pending = { hash: "A".repeat(64), wire: "wire" };
+    Object.assign(saved()!, { pending });
+    user.rpcUrl = "http://127.0.0.1:37000/";
+    expect(await instance.run({ action: "status" })).toMatchObject({ configured: false, exists: true, node: user.rpcUrl });
+    await expect(instance.run({ action: "invoice", password: "pw" })).rejects.toThrow("Turn it on again");
+    const moved = { ...pin, rpc_url: user.rpcUrl };
+    await expect(instance.run({ action: "configure", file: JSON.stringify({ ...moved, pool_id: "d".repeat(64) }) })).rejects.toThrow(/different pool/);
+    expect(await instance.run({ action: "configure", file: JSON.stringify(moved) })).toEqual({ configured: true, exists: true });
+    expect(saved()).toMatchObject({ pending, backup: "{}", pin: moved });
+    expect(await instance.run({ action: "status" })).toMatchObject({ configured: true, pendingHash: pending.hash });
+    delete saved()!.pending;
+    await expect(instance.run({ action: "configure", file: JSON.stringify({ ...moved, pool_id: "d".repeat(64) }) })).rejects.toThrow(/different pool/);
+  });
+  it("reads the pool allowance of the current payer from the verified node only", async () => {
+    const funds = vi.fn(async () => ({ balance: "5", allowance: "3" }));
+    const feeCap = vi.fn(async () => 200_000);
+    const { instance, history, user } = app({ funds, feeCap });
+    await expect(instance.run({ action: "allowance" })).rejects.toThrow(/disabled/);
+    history.mockResolvedValue({ height: "18", history: { height: 18, block_hash: "c".repeat(64), notes: [], spent: [] } });
+    await instance.run({ action: "configure", file: JSON.stringify(pin) });
+    expect(await instance.run({ action: "allowance" })).toEqual({ allowance: "3" });
+    expect(funds).toHaveBeenCalledExactlyOnceWith(user.sender);
+    feeCap.mockRejectedValueOnce(Error("mismatch"));
+    await expect(instance.run({ action: "allowance" })).rejects.toThrow("mismatch");
+    funds.mockImplementationOnce(async () => { user.lease = "2"; return { balance: "5", allowance: "3" }; });
+    await expect(instance.run({ action: "allowance" })).rejects.toThrow(/changed/);
   });
   it("never accepts an RPC or pool profile read from the wrong network", async () => {
     const { instance, history } = app();
@@ -569,6 +723,40 @@ it("rejects a public withdrawal amount or destination different from the reviewe
       }),
     ).rejects.toThrow(/reviewed/);
   }
+});
+
+it("withdraws to the wallet's own account when no other one is given", async () => {
+  const session = new PrivatePaymentSession({
+    sender: "b".repeat(64),
+    scope,
+    read: async () => "{}",
+    save: async () => {},
+    current: async () => {},
+    feeCap: async () => 200_000,
+    history: async () => ({
+      height: "1",
+      history: { height: 1, block_hash: "a".repeat(64), notes: [], spent: [] },
+    }),
+    send: async () => {
+      throw Error("never");
+    },
+    execute: async ({ recipient }) => ({
+      ok: true,
+      transaction: {
+        contract: scope.pool,
+        function: "withdraw",
+        kwargs: { record: publicRecord("withdraw", 7n, recipient!) },
+      },
+    }),
+  });
+  const own = await session.prepare("pw", { op: "withdraw", amount: "7", recipient: "", chi: 1 });
+  expect(own.recipient).toBe(own.sender);
+  await expect(
+    session.prepare("pw", { op: "withdraw", amount: "7", recipient: "alice", chi: 1 }),
+  ).rejects.toThrow("This is not the address of a XIAN account.");
+  await expect(
+    session.prepare("pw", { op: "transfer", amount: "7", recipient: "", chi: 1 }),
+  ).rejects.toThrow("Enter the invoice of the receiver.");
 });
 
 it("invalidates an earlier review when another session prepares a deposit at the same checkpoint", async () => {

@@ -11,13 +11,15 @@ export type MatRiCTTrust =
       height: number;
       app_hash: string;
     };
-export interface MatRiCTHistoryOptions {
+interface PoolRpcOptions {
   rpcUrl: string;
-  scope: MatRiCTScope;
-  trust: MatRiCTTrust;
   fetch?: typeof fetch;
   signal?: AbortSignal;
   timeoutMs?: number;
+}
+export interface MatRiCTHistoryOptions extends PoolRpcOptions {
+  scope: MatRiCTScope;
+  trust: MatRiCTTrust;
 }
 
 type ObjectValue = Record<string, unknown>;
@@ -57,10 +59,11 @@ interface Snapshot {
   notes: number;
   serials: number;
 }
+const hasPool = (p: ObjectValue) =>
+  p.enabled === true && p.suite === "xian-matrict-n50-v1";
 function snapshot(p: ObjectValue, scope: MatRiCTScope): Snapshot {
   if (
-    p.enabled !== true ||
-    p.suite !== "xian-matrict-n50-v1" ||
+    !hasPool(p) ||
     p.chain_id !== scope.chain_id ||
     p.pool_id !== scope.pool_id
   )
@@ -113,7 +116,7 @@ function decodeSerial(raw: unknown) {
 }
 class PoolReader {
   private readonly url: string;
-  constructor(private readonly options: MatRiCTHistoryOptions) {
+  constructor(private readonly options: PoolRpcOptions) {
     this.url = endpoint(options.rpcUrl);
   }
   private async call(method: string, params: ObjectValue) {
@@ -144,11 +147,11 @@ class PoolReader {
       },
     );
   }
-  async block(height: number) {
+  async block(height: number, chainId: string) {
     const b = await this.call("block", { height: String(height) }),
       h = object(object(b.block).header);
     if (
-      h.chain_id !== this.options.scope.chain_id ||
+      h.chain_id !== chainId ||
       String(h.height) !== String(height)
     )
       throw Error("unexpected verified chain or block height");
@@ -160,14 +163,15 @@ class PoolReader {
       throw Error("native pool query unavailable or rejected");
     return { value: object(JSON.parse(base64ToUtf8(q.value))), height: q.height, key: q.key, info: q.info };
   }
-  async read(path: string) {
+  async read(path: string, scope: MatRiCTScope) {
     const { value, height } = await this.query(path),
-      status = snapshot(value, this.options.scope);
+      status = snapshot(value, scope);
     if (height !== undefined && String(height) !== String(status.height))
       throw Error("invalid committed pool height");
     return { value, status };
   }
   async pages<T>(
+    scope: MatRiCTScope,
     kind: "notes" | "serials",
     limit: number,
     initial: Snapshot,
@@ -179,6 +183,7 @@ class PoolReader {
         count = Math.min(limit, initial[kind] - start);
       const { value, status } = await this.read(
         "/matrict/" + kind + "/start=" + start + "/limit=" + count,
+        scope,
       );
       checkPrefix(status, initial);
       const entries = value[kind];
@@ -197,6 +202,7 @@ class PoolReader {
 }
 async function checkAppHash(
   reader: PoolReader,
+  chainId: string,
   trust: MatRiCTTrust,
   state: Snapshot,
 ) {
@@ -209,7 +215,7 @@ async function checkAppHash(
     (trust.height === state.height && trust.app_hash !== state.appHash)
   )
     throw Error("pinned pool height or app hash mismatch");
-  if (hash((await reader.block(trust.height + 1)).appHash) !== trust.app_hash)
+  if (hash((await reader.block(trust.height + 1, chainId)).appHash) !== trust.app_hash)
     throw Error("successor block does not commit the pinned application hash");
 }
 async function trustedPool(options: MatRiCTHistoryOptions) {
@@ -222,11 +228,27 @@ async function trustedPool(options: MatRiCTHistoryOptions) {
     throw Error("trusted validating node required");
   fixedHex(trust.first_block_hash, 32);
   const reader = new PoolReader(options);
-  if ((await reader.block(1)).id !== trust.first_block_hash)
+  if ((await reader.block(1, options.scope.chain_id)).id !== trust.first_block_hash)
     throw Error("trusted genesis block mismatch");
-  const { status } = await reader.read("/matrict/status");
-  await checkAppHash(reader, trust, status);
+  const { status } = await reader.read("/matrict/status", options.scope);
+  await checkAppHash(reader, options.scope.chain_id, trust, status);
   return { reader, status };
+}
+
+/** What the selected node says about its private pool. The caller decides whether to trust that node. */
+export async function discoverMatRiCTPool(
+  options: PoolRpcOptions,
+): Promise<{ chain_id: string; pool_id: string; first_block_hash: string }> {
+  const reader = new PoolReader(options);
+  const { value } = await reader.query("/matrict/status");
+  if (!hasPool(value)) throw Error("This network has no private XIAN.");
+  if (typeof value.chain_id !== "string") throw Error("invalid committed chain ID");
+  const first = await reader.block(1, value.chain_id);
+  return {
+    chain_id: value.chain_id,
+    pool_id: hash(value.pool_id),
+    first_block_hash: first.id,
+  };
 }
 
 function policyLimit(value: unknown, maximum: number): number {
@@ -254,11 +276,12 @@ export async function loadPrivatePaymentFeeCap(options: MatRiCTHistoryOptions): 
 
 /** Entries are immutable; the operator's validating RPC is trusted for page contents. */
 export async function loadMatRiCTHistory(options: MatRiCTHistoryOptions): Promise<MatRiCTHistory> {
+  const { scope } = options;
   const { reader, status } = await trustedPool(options);
-  const committed = await reader.block(status.height);
-  const notes = await reader.pages("notes", 16, status, decodeNote);
-  const spent = await reader.pages("serials", 128, status, decodeSerial);
-  if ((await reader.block(status.height)).id !== committed.id)
+  const committed = await reader.block(status.height, scope.chain_id);
+  const notes = await reader.pages(scope, "notes", 16, status, decodeNote);
+  const spent = await reader.pages(scope, "serials", 128, status, decodeSerial);
+  if ((await reader.block(status.height, scope.chain_id)).id !== committed.id)
     throw Error("committed block changed during scan");
   return { height: status.height, block_hash: committed.id, notes, spent };
 }

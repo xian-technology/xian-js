@@ -15,6 +15,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   dialog. It contains WalletConnect 2.26.2 under the WalletConnect Community
   License.
 - The wallet shows the icon of the site it connects to.
+- Private XIAN can be turned on without a profile file: the wallet reads the
+  pool from the selected node with `discoverMatRiCTPool`.
+- A private balance tells how much one payment can move, as `spendable`, and an
+  empty deposit prepares a balance of one single piece for spending.
+- A private payment stops before the slow proof when the public account cannot
+  pay for it, and the review can show the fee in XIAN.
 
 ### Changed
 
@@ -22,3 +28,5 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 - A WalletConnect session in `@xian-tech/provider` offers only the methods the
   user approved, and refuses a call for another account before it leaves the
   page.
+- A private withdrawal without a recipient goes to the wallet's own account.
+- Errors of private payments say what to do next.
