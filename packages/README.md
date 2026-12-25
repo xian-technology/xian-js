@@ -1,8 +1,10 @@
 # Packages
 
+## Purpose
+
 This folder contains the publishable `xian-js` workspace packages.
 
-Current packages:
+## Contents
 
 - `client/`: typed RPC client, tx helpers, Ed25519 signer, and websocket
   subscriptions (`@xian-tech/client`)
@@ -16,7 +18,7 @@ Current packages:
   persistence, formatting, toasts, and React integration
   (`@xian-tech/web-kit`)
 
-Dependency direction:
+## Dependency Direction
 
 - `types/` has no workspace dependencies
 - `dex/` has no workspace dependencies and performs no network or wallet I/O;

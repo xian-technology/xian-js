@@ -1,11 +1,16 @@
 # Examples
 
-This folder contains runnable example apps built against the public `xian-js`
-packages.
+## Purpose
 
-Current examples:
+Runnable apps built on the public `xian-js` packages.
 
-- `browser-dapp/`: a small browser UI for reads, signing, tx previews,
-  provider calls, and websocket subscriptions
+## Contents
 
-Wallet applications live in the sibling `../xian-wallet-browser` repo.
+- [browser-dapp/](browser-dapp/README.md) — a small web app that reads the chain, signs,
+  previews transactions, calls a wallet and subscribes to updates
+
+## Notes
+
+- The wallets themselves live in
+  [`xian-wallet-browser`](https://github.com/xian-technology/xian-wallet-browser) and
+  [`xian-wallet-mobile`](https://github.com/xian-technology/xian-wallet-mobile).

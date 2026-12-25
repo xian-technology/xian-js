@@ -1,11 +1,18 @@
 # Docs
 
-This folder contains the repo-local internal notes for `xian-js`.
+## Purpose
 
-Files:
+Design notes and maintenance guides for people who work on `xian-js`. User documentation is on
+[docs.xian.technology](https://docs.xian.technology).
 
-- `ARCHITECTURE.md`: package ownership and dependency direction
-- `BACKLOG.md`: follow-up work for the SDK workspace
-- `RELEASING.md`: versioning policy and tag-based npm release flow
+## Contents
 
-Browser wallet product notes live in `../xian-wallet-browser/docs/`.
+- [GUIDE.md](GUIDE.md) — task by task guide to the SDK, for users
+- [ARCHITECTURE.md](ARCHITECTURE.md) — components and dependency direction
+- [BACKLOG.md](BACKLOG.md) — open work and follow-ups
+- [RELEASING.md](RELEASING.md) — versions and the tag-based npm release
+
+## Notes
+
+- The notes of the browser wallet are in
+  [xian-wallet-browser](https://github.com/xian-technology/xian-wallet-browser/tree/main/docs).

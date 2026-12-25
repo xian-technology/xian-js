@@ -3,7 +3,7 @@
 This example is a small Vite app that exercises the public `xian-js` packages
 from a browser environment.
 
-It demonstrates:
+## What It Shows
 
 - constructing a `XianClient`
 - generating or restoring an Ed25519 dev signer

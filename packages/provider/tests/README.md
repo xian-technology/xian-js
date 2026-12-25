@@ -1,10 +1,18 @@
 # Tests
 
-This folder covers the public behavior of `@xian-tech/provider`.
+## Purpose
 
-Current focus:
+Tests of the public behavior of `@xian-tech/provider`.
 
-- provider request routing
-- connect and disconnect events
-- client delegation for transaction signing and submission
-- injected wallet registration, discovery, and wrapper behavior
+## Contents
+
+- `provider.test.ts`, `request-dispatch.test.ts` — request routing, connect and disconnect
+  events
+- `permissions.test.ts`, `nonce-reservation.test.ts` — permissions, and signing and sending
+  through the client
+- `discovery.test.ts` — registration, discovery and wrapping of injected wallets
+- `walletconnect.test.ts` — WalletConnect
+
+## Next
+
+- Run `npm test` from the repo root.
