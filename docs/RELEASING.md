@@ -62,8 +62,8 @@ If npm package-side permissions blocked one package after a tag was already
 validated, fix the package trusted publisher in npm and run the `Release`
 workflow manually with `release_tag` set to the existing tag. The manual path
 checks out the immutable tag, validates the same artifacts, skips already
-published packages only when their registry integrity matches, and uploads
-artifacts to the existing GitHub release.
+published packages only when their registry integrity matches, and adds missing
+files to the existing GitHub release.
 
 Trusted publishing must be configured separately for each publishable npm
 package:
@@ -122,15 +122,9 @@ On an accepted release tag, GitHub Actions will:
 7. publish only the downloaded artifacts to npm with trusted publishing
 8. create a GitHub release from the same tag and artifacts
 
-The npm publish step is fail-closed for `@xian-tech/client`, `@xian-tech/dex`,
-`@xian-tech/provider`, and `@xian-tech/types`. A version already on npm is
-skipped only when its registry integrity exactly matches the validated
-tarball; a mismatch fails closed.
-
-`@xian-tech/web-kit` is still attached to the GitHub release as a validated
-tarball if npm rejects publication because the package-side trusted publisher
-or token permissions are not configured. Remove this exception after npm can
-publish `@xian-tech/web-kit` from the release workflow.
+The npm publish step expects exactly these five packages and stops at the first
+one that npm rejects. A version already on npm is skipped only when its registry
+integrity exactly matches the validated tarball; a mismatch fails closed.
 
 ## Notes
 
