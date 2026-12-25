@@ -125,7 +125,9 @@ describe("walletConnectClient", () => {
   it.each([
     [{ code: -32000, message: "User rejected." }, 4100, "user rejected the request"],
     [{ code: -32000, message: "wallet is locked" }, -32000, "wallet is locked"],
-    [{}, -32000, "The wallet did not carry out the request."]
+    [{}, -32000, "The wallet did not carry out the request."],
+    // The phone may have sent the transaction and lost the connection before it could answer.
+    [new Error("Request expired. Please try again."), -32000, "Your wallet did not answer. Look into its activity before you try again: it may have sent the transaction."]
   ])("reports a refused request as an error sites understand: %o", async (answer, code, message) => {
     const { sign, client } = setup([approvedSession()]);
     sign.request.mockRejectedValue(answer);

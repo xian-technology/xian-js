@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- When a phone wallet gives no answer, a site no longer says "Please try again".
+  It says to look into the wallet first, because the payment may have been sent.
 - A private payment that the node refuses no longer blocks private XIAN. Before,
   the wallet waited for it forever once another transaction had taken its place.
 

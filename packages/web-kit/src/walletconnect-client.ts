@@ -18,6 +18,7 @@ type Session = ReturnType<Sign["session"]["getAll"]>[number];
 const METHODS = ["xian_sendCall"];
 const EVENTS = ["accountsChanged", "chainChanged"];
 const UNSUPPORTED_CHAINS = 5100;
+const UNANSWERED = "Your wallet did not answer. Look into its activity before you try again: it may have sent the transaction.";
 const DISCONNECTED = { code: 6000, message: "User disconnected." };
 
 export async function openWalletConnect({ projectId, name, description = "" }: WalletConnectSite): Promise<WalletConnectClient> {
@@ -124,7 +125,9 @@ function refusal(error: unknown, chainId: string): Error {
 function refusedRequest(error: unknown): Error {
   const { code = -32000, message } = error as { code?: number; message?: string };
   if (/^user (rejected|declined)/i.test(message ?? "")) return new ProviderUnauthorizedError("user rejected the request");
-  return new XianProviderError(code, message ?? "The wallet did not carry out the request.");
+  // The library says "Please try again" here, which could pay twice.
+  const unanswered = /^request expired/i.test(message ?? "") ? UNANSWERED : undefined;
+  return new XianProviderError(code, unanswered ?? message ?? "The wallet did not carry out the request.");
 }
 
 /**
