@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-25
+
 ### Added
 
 - Sites can connect a wallet on another device: `enableWalletConnect()` in
