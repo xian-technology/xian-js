@@ -201,6 +201,11 @@ describe("private wallet product session", () => {
       [0, "0"],
       [3, "300000000"],
       ["0.00000002", "2"],
+      // Rewards and swaps leave balances with up to 30 decimals; the pool only moves 8.
+      [{ __fixed__: "12.123456789012345678901234567891" }, "1212345678"],
+      [{ __fixed__: "0.000000009" }, "0"],
+      // An unlimited allowance is above what one private note can hold.
+      ["1000000000000", "100000000000000000000"],
     ])("reads %j from the currency contract", async (value, atoms) => {
       const keys: unknown[] = [];
       const read = async (...key: unknown[]) => { keys.push(key); return value; };

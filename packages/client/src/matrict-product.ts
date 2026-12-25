@@ -1017,9 +1017,10 @@ export class PrivateWalletProduct {
   }
 }
 
+/** The whole atomic units in a public amount, which can have up to 30 decimals. */
 function atoms(value: unknown): string {
-  if (value == null) return "0";
-  return parsePrivateXianAmount(fixedValueText(value) ?? String(value), 8, true);
+  const [whole, fraction = ""] = fixed(fixedValueText(value) ?? String(value ?? 0)).__fixed__.split(".");
+  return String(BigInt(whole + fraction.slice(0, 8).padEnd(8, "0")));
 }
 /** Reads what the public account holds and what the pool may take from it. */
 export async function readPublicXian(
