@@ -53,7 +53,7 @@
     "tweetnacl": "^1.0.3"
   },
   "peerDependencies": {
-    "@xian-tech/compiler": "^0.3.2"
+    "@xian-tech/compiler": "^0.3.2 || ^0.4.0"
   },
   "peerDependenciesMeta": {
     "@xian-tech/compiler": {

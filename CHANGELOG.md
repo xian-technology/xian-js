@@ -16,6 +16,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Changed
 
+- `@xian-tech/client` also accepts `@xian-tech/compiler` 0.4.
 - A WalletConnect session in `@xian-tech/provider` offers only the methods the
   user approved, and refuses a call for another account before it leaves the
   page.
