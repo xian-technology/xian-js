@@ -901,23 +901,32 @@ export class PrivateWalletProduct {
       if (requireNoPending && profile?.pending)
         throw Error("Resolve the previously approved private transaction first");
     };
-    const clearFinal = async (receipt: PrivatePaymentReceipt) => {
+    const stopWaiting = async (hash: string, settled = true) => {
       await guard();
       const latest = await host.read(user.network);
-      if (latest?.pending?.hash !== receipt.hash.toUpperCase())
+      if (latest?.pending?.hash !== hash.toUpperCase())
         throw Error("Private receipt does not match pending transaction");
-      if (!receipt.finalized) return receipt;
+      if (!settled) return;
       const { pending: _, ...next } = latest;
       await host.save(user.network, latest, next);
-      return receipt;
+    };
+    const settle = async (outcome: Promise<PrivatePaymentReceipt>) => {
+      try {
+        const receipt = await outcome;
+        await stopWaiting(receipt.hash, receipt.finalized);
+        return receipt;
+      } catch (error) {
+        if (error instanceof PrivatePaymentRefused) await stopWaiting(error.hash);
+        throw error;
+      }
     };
     if (cmd.action === "resume") {
       if (!record.pending) throw Error("No pending private transaction");
       await host.history(record.pin);
       await guard();
       return {
-        receipt: await clearFinal(
-          await host.recover(record.pending, record.pin, user.sender, guard),
+        receipt: await settle(
+          host.recover(record.pending, record.pin, user.sender, guard),
         ),
       };
     }
@@ -982,9 +991,7 @@ export class PrivateWalletProduct {
             });
             await current();
           };
-          return clearFinal(
-            await host.send(call, chi, current, beforeBroadcast),
-          );
+          return settle(host.send(call, chi, current, beforeBroadcast));
         },
       });
       this.active = { identity, pin: pinKey, session };
@@ -1058,6 +1065,18 @@ export function privateHistoryOptions(pin: PrivateNodePin) {
   };
 }
 
+/**
+ * The node will not run this transaction, so nothing waits for it. Its nonce
+ * stays free for one other transaction or has been used: it cannot run besides
+ * the next payment.
+ */
+export class PrivatePaymentRefused extends Error {
+  constructor(readonly hash: string, reason: string) {
+    super(`The node refused this transaction. Show your private balance before you pay again. ${reason}`);
+    this.name = "PrivatePaymentRefused";
+  }
+}
+
 export function privatePaymentReceipt(result: {
   admission: TransactionSubmission["admission"];
   submitted: boolean;
@@ -1072,12 +1091,14 @@ export function privatePaymentReceipt(result: {
       finalized: true,
       ...(!result.receipt.success ? { failed: true } : {}),
     };
+  const reason =
+    typeof result.message === "string"
+      ? result.message
+      : "Private XIAN transaction rejected";
+  if (result.admission === "rejected" && result.txHash)
+    throw new PrivatePaymentRefused(result.txHash, reason);
   if (!result.submitted || result.admission === "rejected" || !result.txHash)
-    throw Error(
-      typeof result.message === "string"
-        ? result.message
-        : "Private XIAN transaction rejected",
-    );
+    throw Error(reason);
   return { hash: result.txHash, finalized: false };
 }
 
@@ -1120,20 +1141,28 @@ export async function recoverPrivatePayment(
     throw Error(
       "Pending private transaction does not match this fee payer or network",
     );
-  try {
-    const receipt = await lookup(pending.hash);
-    if (receipt.txHash?.toUpperCase() !== pending.hash)
-      throw Error("RPC receipt hash mismatch");
-    return {
-      hash: pending.hash,
-      finalized: true,
-      ...(!receipt.success ? { failed: true } : {}),
-    };
-  } catch (error) {
-    if (!(error instanceof TxNotFoundError)) throw error;
-  }
+  const executed = async (): Promise<PrivatePaymentReceipt | undefined> => {
+    try {
+      const receipt = await lookup(pending.hash);
+      if (receipt.txHash?.toUpperCase() !== pending.hash)
+        throw Error("RPC receipt hash mismatch");
+      return {
+        hash: pending.hash,
+        finalized: true,
+        ...(!receipt.success ? { failed: true } : {}),
+      };
+    } catch (error) {
+      if (!(error instanceof TxNotFoundError)) throw error;
+    }
+  };
+  const known = await executed();
+  if (known) return known;
   await guard();
-  const receipt = privatePaymentReceipt(await broadcast(tx));
+  const submission = await broadcast(tx);
+  // It can be confirmed between the two questions, and then its own nonce is used.
+  const confirmed = submission.admission === "rejected" ? await executed() : undefined;
+  if (confirmed) return confirmed;
+  const receipt = privatePaymentReceipt(submission);
   if (receipt.hash.toUpperCase() !== pending.hash)
     throw Error("RPC submission hash mismatch");
   return receipt;

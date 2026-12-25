@@ -522,9 +522,12 @@ describe("private product network profile and offline restoration", () => {
 import { prepareTransaction } from "../src/transaction.js";
 import { TxNotFoundError } from "../src/errors.js";
 import {
+  privatePaymentReceipt,
   recoverPrivatePayment,
   type PrivateNodePin,
+  type PrivatePaymentReceipt,
 } from "../src/matrict-product.js";
+import type { TransactionReceipt, TransactionSubmission } from "../src/types.js";
 
 it("resumes an interrupted deposit from the original signed bytes in a new wallet process", async () => {
   const sender = "b".repeat(64);
@@ -638,6 +641,124 @@ it("resumes an interrupted deposit from the original signed bytes in a new walle
   expect(submit).toHaveBeenCalledTimes(1);
   expect(prove).toHaveBeenCalledTimes(1);
   expect(history).toHaveBeenCalledTimes(3);
+});
+
+describe("a private payment that the node refuses", () => {
+  const sender = "b".repeat(64);
+  const intent = { op: "deposit" as const, amount: "13", recipient: "", chi: 300 };
+  const pin: PrivateNodePin = {
+    version: 1,
+    trust: "validating-node",
+    rpc_url: "http://127.0.0.1:26657/",
+    chain_id: scope.chain_id,
+    pool_id: scope.pool_id,
+    first_block_hash: "c".repeat(64),
+  };
+  const call = {
+    contract: scope.pool,
+    function: "deposit",
+    kwargs: { record: publicRecord("deposit", 13n) },
+  };
+  const prepared = prepareTransaction({
+    metadata: { signature: "c".repeat(128) },
+    payload: { chain_id: scope.chain_id, sender, ...call, nonce: 18, chi_supplied: 300 },
+  });
+  const refused = {
+    submitted: true,
+    admission: "rejected" as const,
+    finalized: false,
+    mode: "checktx" as const,
+    txHash: prepared.txHash,
+    nonce: 18,
+    chiSupplied: 300,
+    message: "TransactionException: nonce is too low",
+    response: {},
+  };
+
+  /** A wallet whose first broadcast ends as `send` does and whose node then answers as given. */
+  function wallet(
+    send: () => PrivatePaymentReceipt,
+    answer: { lookup?: () => Promise<TransactionReceipt>; submission?: TransactionSubmission } = {},
+  ) {
+    let stored: StoredPrivateProfile = { network: "local", pin, backup: "{}" };
+    const missing = async () => {
+      throw new TxNotFoundError("not found");
+    };
+    const product = new PrivateWalletProduct({
+      identity: async () => ({ network: "local", rpcUrl: pin.rpc_url, sender, lease: "1" }),
+      read: async () => stored,
+      save: async (_, __, next) => {
+        stored = next;
+      },
+      history: async () => ({
+        height: "18",
+        history: { height: 18, block_hash: "a".repeat(64), notes: [], spent: [] },
+      }),
+      feeCap: async () => 200_000,
+      execute: async () => ({ ok: true, transaction: call }),
+      send: async (_call, _chi, _guard, saveSigned) => {
+        await saveSigned(prepared);
+        return send();
+      },
+      recover: (pending, profile, payer, guard) =>
+        recoverPrivatePayment(
+          pending,
+          profile,
+          payer,
+          guard,
+          answer.lookup ?? missing,
+          async () => answer.submission ?? refused,
+        ),
+    });
+    const pay = async () => {
+      const { review } = await product.run({ action: "prepare", password: "pw", intent });
+      return product.run({ action: "approve", id: review!.id });
+    };
+    return { product, pay, pendingHash: async () => (await product.run({ action: "status" })).pendingHash };
+  }
+  const lost = () => {
+    throw Error("connection lost before reply");
+  };
+
+  it("does not wait for it, so that the next payment is possible", async () => {
+    const { pay, pendingHash } = wallet(() => privatePaymentReceipt(refused));
+    await expect(pay()).rejects.toThrow("nonce is too low");
+    expect(await pendingHash()).toBeUndefined();
+    await expect(pay()).rejects.toThrow("nonce is too low");
+  });
+
+  it("stops waiting when another transaction took its place, and asks to check the balance", async () => {
+    const { product, pay, pendingHash } = wallet(lost);
+    await expect(pay()).rejects.toThrow("connection lost");
+    expect(await pendingHash()).toBe(prepared.txHash);
+    await expect(product.run({ action: "resume" })).rejects.toThrow(/balance before you pay again.*nonce is too low/);
+    expect(await pendingHash()).toBeUndefined();
+  });
+
+  it("finds the receipt when it was confirmed just before the node saw it again", async () => {
+    const lookup = vi
+      .fn<() => Promise<TransactionReceipt>>()
+      .mockRejectedValueOnce(new TxNotFoundError("not found"))
+      .mockResolvedValueOnce({ success: true, txHash: prepared.txHash, response: {} });
+    const { product, pay, pendingHash } = wallet(lost, { lookup });
+    await expect(pay()).rejects.toThrow("connection lost");
+    expect((await product.run({ action: "resume" })).receipt).toEqual({ hash: prepared.txHash, finalized: true });
+    expect(await pendingHash()).toBeUndefined();
+  });
+
+  it.each([
+    ["the node could not look it up again", {
+      lookup: vi.fn().mockRejectedValueOnce(new TxNotFoundError("not found")).mockRejectedValue(Error("offline")),
+    }],
+    ["only the pool of the node had no room", {
+      submission: { ...refused, submitted: false, admission: "unknown" as const, message: "transaction pool is full" },
+    }],
+  ])("keeps waiting when %s", async (_, answer) => {
+    const { product, pay, pendingHash } = wallet(lost, answer);
+    await expect(pay()).rejects.toThrow("connection lost");
+    await expect(product.run({ action: "resume" })).rejects.toThrow(/offline|pool is full/);
+    expect(await pendingHash()).toBe(prepared.txHash);
+  });
 });
 
 it("reviews exact public currency allowances including a zero revocation separately from deposits", async () => {

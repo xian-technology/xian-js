@@ -6,6 +6,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Fixed
+
+- A private payment that the node refuses no longer blocks private XIAN. Before,
+  the wallet waited for it forever once another transaction had taken its place.
+
 ## 0.7.0 - 2026-12-25
 
 ### Added
