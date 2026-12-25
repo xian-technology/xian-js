@@ -4,8 +4,9 @@ This package owns the reusable browser-app glue shared by Xian web frontends:
 wallet connection helpers, RPC client persistence, formatting, toasts, and
 React integration.
 
-It builds on `@xian-tech/client` and `@xian-tech/provider` so individual web
-apps do not re-implement the same wallet/RPC plumbing.
+It builds on `@xian-tech/provider`, so individual web apps do not re-implement
+the same wallet/RPC plumbing. An app brings its own client, usually the
+`XianClient` of `@xian-tech/client`.
 
 ## Contents
 
@@ -14,7 +15,7 @@ apps do not re-implement the same wallet/RPC plumbing.
   `useXianWallet`, `connectWallet`, `sendCall`). `sendCallFailureMessage`
   and `assertSendCallSucceeded` turn a failed call into user-facing text;
   `txFailureText` explains an `Out of chi.` failure as a chain-state change
-  since the estimate (transactions supply their simulated chi plus a 2-chi
+  since the estimate (transactions supply their simulated chi plus a small
   margin).
 - `src/walletconnect.ts`, `src/wallet-connection.ts`, `src/connect-dialog.ts`,
   `src/walletconnect-client.ts`: the choice between the browser extension and a
