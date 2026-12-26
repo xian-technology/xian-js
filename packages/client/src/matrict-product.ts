@@ -1,7 +1,7 @@
 import { inspect } from "./matrict/records.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { hex, invoiceFrame, utf8 } from "./matrict/bytes.js";
-import { fixed, fixedValueText } from "./numeric.js";
+import { decimalText, fixed, fixedValueText } from "./numeric.js";
 import { chiToSupply, isNativePoolRecordCall } from "./chi.js";
 import { base64ToBytes } from "./encoding.js";
 import { TxNotFoundError } from "./errors.js";
@@ -262,14 +262,14 @@ export function parsePrivateXianAmount(
   decimals = 8,
   allowZero = false,
 ): string {
-  return nativeUnits(text.trim().replace(",", "."), decimals, allowZero);
+  return nativeUnits(decimalText(text), decimals, allowZero);
 }
 
 function nativeUnits(text: string, decimals: number, allowZero: boolean): string {
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18)
     throw Error("Invalid native XIAN denomination");
   if (!/^(0|[1-9][0-9]{0,19})(?:\.[0-9]+)?$/.test(text))
-    throw Error("Enter a positive XIAN amount");
+    throw Error("Enter a positive XIAN amount, like 1000 or 0.5");
   const [whole, fraction = ""] = text.split(".");
   if (fraction.length > decimals)
     throw Error("Amount exceeds native XIAN precision");

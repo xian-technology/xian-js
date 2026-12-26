@@ -33,3 +33,13 @@ export function parseInteger(text: unknown): bigint {
   checkInteger(value);
   return value;
 }
+
+/**
+ * A number as people type it, with a point for the decimals. Many phone keyboards
+ * only have a comma. "1,000" can also mean a thousand, so it stays as it is and
+ * no number parser accepts it.
+ */
+export function decimalText(text: string): string {
+  const typed = text.trim();
+  return /^[1-9]\d{0,2},\d{3}$/.test(typed) ? typed : typed.replace(",", ".");
+}

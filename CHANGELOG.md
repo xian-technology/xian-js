@@ -6,6 +6,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Added
+
+- `decimalText` reads a number typed with a decimal comma. It refuses "1,000",
+  which can also mean a thousand, and so do private payments now.
+
 ### Changed
 
 - `token().transfer` only pays an address of 64 lowercase hex characters or a

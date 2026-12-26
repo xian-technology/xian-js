@@ -269,7 +269,9 @@ describe("private wallet product session", () => {
   it("reads an amount typed with a decimal comma", () => {
     expect(parsePrivateXianAmount("0,000002")).toBe("200");
     expect(parsePrivateXianAmount(" 1,5 ")).toBe("150000000");
-    for (const raw of ["1,000.5", "1,0,5", ","])
+    expect(parsePrivateXianAmount("0,125")).toBe("12500000");
+    expect(parsePrivateXianAmount("1234,567")).toBe("123456700000");
+    for (const raw of ["1,000", "1,000.5", "1,0,5", ","])
       expect(() => parsePrivateXianAmount(raw)).toThrow("Enter a positive XIAN amount");
   });
   it("shows exact XIAN for change, whole deposits, and aggregate balances", () => {
