@@ -77,6 +77,11 @@ Pass the returned value directly to another contract call or use
 `fixedValueText(value)` for display. Receipt execution results use these same
 types. The signed transaction in a receipt preserves its original wire tags.
 
+For amounts that people type into a page, call `typeCommasAsPoints(document)`
+once: a comma typed into a field with `inputmode="decimal"` or `data-decimal`
+becomes a point. `fixed` refuses a pasted comma, because "1,000" can mean a
+thousand; `NO_COMMAS` is the message for it.
+
 `getTx` throws `TxNotFoundError` for an unknown hash. `waitForTx` can recover
 committed receipts from recent blocks when the transaction index is unavailable.
 

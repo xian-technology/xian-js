@@ -65,7 +65,8 @@ export type * from "./types.js";
 
 export { decodeSubmittedTransaction, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 
-export { decimalText, fixed, fixedValueText, type XianVmProfile } from "./numeric.js";
+export { NO_COMMAS, typeCommasAsPoints } from "./decimal-input.js";
+export { fixed, fixedValueText, type XianVmProfile } from "./numeric.js";
 
 export * from "./hybrid.js";
 export { XIAN_PERMIT_MESSAGE_TAG, constructPermitMessage, type PermitTerms } from "./permits.js";

@@ -21,8 +21,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   empty deposit prepares a balance of one single piece for spending.
 - A private payment stops before the slow proof when the public account cannot
   pay for it, and the review can show the fee in XIAN.
-- `decimalText` reads a number typed with a decimal comma. It refuses "1,000",
-  which can also mean a thousand, and so do private payments now.
+- `typeCommasAsPoints` turns a comma typed into a decimal field of a page into a
+  point. Many phone keyboards for numbers have only a comma. `NO_COMMAS` is the
+  message for pasted ones.
 
 ### Changed
 
@@ -41,6 +42,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Private payments refuse an amount with a comma. "1,000" was read as 1.
 - When a phone wallet gives no answer, a site no longer says "Please try again".
   It says to look into the wallet first, because the payment may have been sent.
 - A private payment that the node refuses no longer blocks private XIAN. Before,

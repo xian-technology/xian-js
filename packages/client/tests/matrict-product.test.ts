@@ -265,14 +265,10 @@ describe("private wallet product session", () => {
     for (const raw of ["0", "1e2", "1.000000001", "-2", "0xFF"])
       expect(() => parsePrivateXianAmount(raw)).toThrow();
   });
-  // Many phone keyboards for amounts have no point at all.
-  it("reads an amount typed with a decimal comma", () => {
-    expect(parsePrivateXianAmount("0,000002")).toBe("200");
-    expect(parsePrivateXianAmount(" 1,5 ")).toBe("150000000");
-    expect(parsePrivateXianAmount("0,125")).toBe("12500000");
-    expect(parsePrivateXianAmount("1234,567")).toBe("123456700000");
-    for (const raw of ["1,000", "1,000.5", "1,0,5", ","])
-      expect(() => parsePrivateXianAmount(raw)).toThrow("Enter a positive XIAN amount");
+  it("asks for a point when an amount has a comma", () => {
+    expect(parsePrivateXianAmount(" 1.5 ")).toBe("150000000");
+    for (const raw of ["1,5", "0,125", "1,000", "1,000.5", ","])
+      expect(() => parsePrivateXianAmount(raw)).toThrow("Use a point for decimals, like 1.5, and no commas.");
   });
   it("shows exact XIAN for change, whole deposits, and aggregate balances", () => {
     for (const [atoms, xian] of [

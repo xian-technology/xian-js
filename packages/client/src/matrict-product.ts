@@ -1,7 +1,8 @@
 import { inspect } from "./matrict/records.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { hex, invoiceFrame, utf8 } from "./matrict/bytes.js";
-import { decimalText, fixed, fixedValueText } from "./numeric.js";
+import { NO_COMMAS } from "./decimal-input.js";
+import { fixed, fixedValueText } from "./numeric.js";
 import { chiToSupply, isNativePoolRecordCall } from "./chi.js";
 import { base64ToBytes } from "./encoding.js";
 import { TxNotFoundError } from "./errors.js";
@@ -256,13 +257,14 @@ export async function estimatePrivatePaymentChi(
   return (await quotePrivatePaymentChi(client, sender, call, maxTxChi)).supply;
 }
 
-/** An amount as a person types it. Many phone keyboards for amounts have a comma and no point. */
+/** An amount as a person types it. */
 export function parsePrivateXianAmount(
   text: string,
   decimals = 8,
   allowZero = false,
 ): string {
-  return nativeUnits(decimalText(text), decimals, allowZero);
+  if (text.includes(",")) throw Error(NO_COMMAS);
+  return nativeUnits(text.trim(), decimals, allowZero);
 }
 
 function nativeUnits(text: string, decimals: number, allowZero: boolean): string {
