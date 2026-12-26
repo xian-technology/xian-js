@@ -1375,11 +1375,21 @@ export class TokenClient {
   }
 
   async transfer(options: TokenTransferOptions): Promise<TransactionSubmission> {
+    await this.requireRecipient(options.to);
     return this.sendAmount("transfer", options.to, options);
   }
 
   async approve(options: TokenApproveOptions): Promise<TransactionSubmission> {
     return this.sendAmount("approve", options.spender, options);
+  }
+
+  /** A token contract accepts any text. What it sends elsewhere is lost. */
+  private async requireRecipient(to: string): Promise<void> {
+    if (/^[0-9a-f]{64}$/.test(to)) return;
+    if (/^[a-z][a-z0-9_]*$/.test(to) && await this.client.getContractSource(to) !== null) return;
+    throw new TransactionError(
+      `invalid recipient ${JSON.stringify(to)}: expected 64 lowercase hex characters or the name of a deployed contract`
+    );
   }
 
   private async sendAmount(

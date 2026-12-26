@@ -1781,6 +1781,7 @@ describe("contract source and IR", () => {
 
 describe("token transfer and approve", () => {
   const signer = { getAddress: async () => "alice" } as unknown as Ed25519Signer;
+  const bob = "b0".repeat(32);
   const sending = {
     mode: "commit", waitForTx: true, timeoutMs: 1, pollIntervalMs: 2, chi: 3, nonce: 4, chainId: "chain-a"
   } as const;
@@ -1795,20 +1796,39 @@ describe("token transfer and approve", () => {
     const token = client.token("con_token");
     const call = { sender: "alice", contract: "con_token", signer, ...sending };
 
-    await token.transfer({ signer, to: "bob", amount, ...sending });
+    await token.transfer({ signer, to: bob, amount, ...sending });
     await token.approve({ signer, spender: "con_dex", amount, ...sending });
 
     expect(send.mock.calls).toEqual([
-      [{ ...call, function: "transfer", kwargs: { to: "bob", amount: sent } }],
+      [{ ...call, function: "transfer", kwargs: { to: bob, amount: sent } }],
       [{ ...call, function: "approve", kwargs: { to: "con_dex", amount: sent } }]
     ]);
+  });
+
+  it.each(["ab".repeat(31), `0x${"ab".repeat(32)}`, "AB".repeat(32), "", "con_missing"])(
+    "does not transfer to %j, which nobody can spend from", async (to) => {
+      const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657" });
+      const send = vi.spyOn(client, "sendTx").mockResolvedValue({} as never);
+      vi.spyOn(client, "getContractSource").mockResolvedValue(null);
+
+      await expect(client.token().transfer({ signer, to, amount: 1 })).rejects.toThrow("invalid recipient");
+      expect(send).not.toHaveBeenCalled();
+    });
+
+  it("transfers to a deployed contract", async () => {
+    const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657" });
+    const send = vi.spyOn(client, "sendTx").mockResolvedValue({} as never);
+    vi.spyOn(client, "getContractSource").mockResolvedValue("x = Variable()");
+
+    await client.token().transfer({ signer, to: "con_vault", amount: 1 });
+    expect(send.mock.calls[0]?.[0].kwargs).toMatchObject({ to: "con_vault" });
   });
 
   it("names the call that needs an address", async () => {
     const token = new XianClient({ rpcUrl: "http://127.0.0.1:26657" }).token();
     const nameless = {} as unknown as Ed25519Signer;
 
-    await expect(token.transfer({ signer: nameless, to: "bob", amount: 1 }))
+    await expect(token.transfer({ signer: nameless, to: bob, amount: 1 }))
       .rejects.toThrow("signer.getAddress() is required for token transfer");
     await expect(token.approve({ signer: nameless, spender: "bob", amount: 1 }))
       .rejects.toThrow("signer.getAddress() is required for token approve");
