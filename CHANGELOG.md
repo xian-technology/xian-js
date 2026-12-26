@@ -6,27 +6,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
-### Added
-
-- `decimalText` reads a number typed with a decimal comma. It refuses "1,000",
-  which can also mean a thousand, and so do private payments now.
-
-### Changed
-
-- `token().transfer` only pays an address of 64 lowercase hex characters or a
-  deployed contract. A token sent to a mistyped address was lost. `sendTx` still
-  takes any text.
-- `propose` and `vote` of a DAO and `unlock` of `con_dao_power` get 250 chi more
-  than their simulation (`DAO_CHI_MARGIN`). A vote that turned the result could
-  run out of chi.
-
-### Fixed
-
-- When a phone wallet gives no answer, a site no longer says "Please try again".
-  It says to look into the wallet first, because the payment may have been sent.
-- A private payment that the node refuses no longer blocks private XIAN. Before,
-  the wallet waited for it forever once another transaction had taken its place.
-
 ## 0.7.0 - 2026-12-25
 
 ### Added
@@ -42,6 +21,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   empty deposit prepares a balance of one single piece for spending.
 - A private payment stops before the slow proof when the public account cannot
   pay for it, and the review can show the fee in XIAN.
+- `decimalText` reads a number typed with a decimal comma. It refuses "1,000",
+  which can also mean a thousand, and so do private payments now.
 
 ### Changed
 
@@ -51,3 +32,16 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   page.
 - A private withdrawal without a recipient goes to the wallet's own account.
 - Errors of private payments say what to do next.
+- `token().transfer` only pays an address of 64 lowercase hex characters or a
+  deployed contract. A token sent to a mistyped address was lost. `sendTx` still
+  takes any text.
+- `propose` and `vote` of a DAO and `unlock` of `con_dao_power` get 250 chi more
+  than their simulation (`DAO_CHI_MARGIN`). A vote that turned the result could
+  run out of chi.
+
+### Fixed
+
+- When a phone wallet gives no answer, a site no longer says "Please try again".
+  It says to look into the wallet first, because the payment may have been sent.
+- A private payment that the node refuses no longer blocks private XIAN. Before,
+  the wallet waited for it forever once another transaction had taken its place.
