@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CHI_ESTIMATE_MARGIN,
   CLAIM_UNBOND_CHI_MARGIN,
+  DAO_CHI_MARGIN,
   Ed25519Signer,
   MAX_TX_CHI,
   SimulationError,
@@ -68,7 +69,16 @@ describe("chiToSupply", () => {
     expect(chiToSupply(MAX_TX_CHI - margin + 1, MAX_TX_CHI, call)).toBe(MAX_TX_CHI);
   });
 
-  it.each([["validators", "delegate"], ["con_other", "claim_unbond"], ["currency", "transfer"]])(
+  it.each([["con_any_dao", "vote"], ["con_any_dao", "propose"], ["con_dao_power", "unlock"]])(
+    "covers a vote that turns the result in %s.%s", (contract, method) => {
+      expect(DAO_CHI_MARGIN).toBe(250);
+      expect(chiToSupply(1_556, undefined, { contract, function: method })).toBe(1_806);
+    });
+
+  it.each([
+    ["validators", "delegate"], ["validators", "vote"], ["con_other", "claim_unbond"], ["con_other", "unlock"],
+    ["currency", "transfer"]
+  ])(
     "keeps the small margin for %s.%s", (contract, method) => {
       const call = { contract, function: method };
       expect(chiEstimateMargin(call)).toBe(CHI_ESTIMATE_MARGIN);

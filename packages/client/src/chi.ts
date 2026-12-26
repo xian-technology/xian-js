@@ -20,18 +20,29 @@ export const CHI_ESTIMATE_MARGIN = 2;
  */
 export const WITHDRAWAL_CHI_MARGIN = 20;
 export const CLAIM_UNBOND_CHI_MARGIN = 120;
-const VALIDATOR_MARGINS = new Map([
-  ["undelegate", WITHDRAWAL_CHI_MARGIN],
-  ["unbond_self", WITHDRAWAL_CHI_MARGIN],
-  ["claim_unbond", CLAIM_UNBOND_CHI_MARGIN]
+
+/**
+ * Chi added for the calls of a DAO. Measured on 26 December 2026: a vote that
+ * turns the result needs 170 chi more than one that does not, and the first call
+ * in a block that asks for the block's time 60 more than the next one.
+ */
+export const DAO_CHI_MARGIN = 250;
+
+const CALL_MARGINS = new Map([
+  ["validators.undelegate", WITHDRAWAL_CHI_MARGIN],
+  ["validators.unbond_self", WITHDRAWAL_CHI_MARGIN],
+  ["validators.claim_unbond", CLAIM_UNBOND_CHI_MARGIN],
+  ["con_dao_power.unlock", DAO_CHI_MARGIN]
 ]);
+/** Every DAO is a contract of its own, so these are known by their function. */
+const DAO_CALL = /^con_\w+\.(propose|vote)$/;
 
 type ContractCall = Pick<SimulateRequest, "contract" | "function">;
 
 /** The chi to add to the estimate of `call`. */
 export function chiEstimateMargin(call?: ContractCall): number {
-  const margin = call?.contract === "validators" ? VALIDATOR_MARGINS.get(call.function) : undefined;
-  return margin ?? CHI_ESTIMATE_MARGIN;
+  const name = `${call?.contract}.${call?.function}`;
+  return DAO_CALL.test(name) ? DAO_CHI_MARGIN : CALL_MARGINS.get(name) ?? CHI_ESTIMATE_MARGIN;
 }
 
 /** Default for callers that do not supply a chain-specific fee policy. */

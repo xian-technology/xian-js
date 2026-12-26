@@ -6,6 +6,15 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Changed
+
+- `token().transfer` only pays an address of 64 lowercase hex characters or a
+  deployed contract. A token sent to a mistyped address was lost. `sendTx` still
+  takes any text.
+- `propose` and `vote` of a DAO and `unlock` of `con_dao_power` get 250 chi more
+  than their simulation (`DAO_CHI_MARGIN`). A vote that turned the result could
+  run out of chi.
+
 ### Fixed
 
 - When a phone wallet gives no answer, a site no longer says "Please try again".
