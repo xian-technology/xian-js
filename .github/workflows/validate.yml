@@ -58,6 +58,11 @@ jobs:
           ref: main
           path: xian-meta
 
+      - name: Set up Python 3.14
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
+
       - name: Report resolved sibling SHAs
         working-directory: ${{ github.workspace }}
         run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .

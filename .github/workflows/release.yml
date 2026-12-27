@@ -37,7 +37,7 @@ jobs:
 
       - name: Check the release
         id: notes
-        uses: xian-technology/xian-meta/.github/actions/check-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        uses: xian-technology/xian-meta/.github/actions/check-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
           tag: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
           file: xian-js/CHANGELOG.md
@@ -162,7 +162,7 @@ jobs:
           path: release-dist
 
       - name: Publish packages to npm
-        uses: xian-technology/xian-meta/.github/actions/publish-npm@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        uses: xian-technology/xian-meta/.github/actions/publish-npm@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
           tag: ${{ needs.release-context.outputs.release_tag }}
           directory: release-dist
@@ -189,7 +189,7 @@ jobs:
           path: release-dist
 
       - name: Create GitHub release
-        uses: xian-technology/xian-meta/.github/actions/github-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        uses: xian-technology/xian-meta/.github/actions/github-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
           tag: ${{ needs.release-context.outputs.release_tag }}
           name: xian-js
