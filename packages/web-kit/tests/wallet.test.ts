@@ -183,6 +183,7 @@ describe("@xian-tech/web-kit wallet helpers", () => {
     ["Transaction sender's balance cannot cover the chi_supplied fee reservation", undefined, "The account has too little XIAN to pay the transaction fee."],
     ["wallet is locked", 4100, "Your wallet is locked. Unlock it and try again."],
     ["This transaction would fail: Too late.", undefined, "This transaction would fail: Too late."],
+    ["AssertionError('The price has changed.')", undefined, "AssertionError('The price has changed.')"],
     ["WalletConnect cannot carry this call unchanged", undefined, "WalletConnect cannot carry this call unchanged"],
     ["Wallet account does not match the expected sender.", -32000, "Wallet account does not match the expected sender."],
     ["Connect a wallet first.", 4900, "Connect a wallet first."],

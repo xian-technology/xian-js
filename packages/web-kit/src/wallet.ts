@@ -168,9 +168,13 @@ const REFUSALS: readonly [RegExp, string][] = [
 ];
 /** Provider codes a wallet answers with before it signs anything. */
 const REFUSAL_CODES: readonly unknown[] = [4001, 4100, 4200, 4901];
-/** The same without a code, which WalletConnect does not carry over from a phone. */
+/**
+ * The same without a code, which WalletConnect does not carry over from a phone.
+ * A contract's own error is one too: it comes from the simulation, and a transaction
+ * that ran and failed is answered with its receipt instead.
+ */
 const REFUSED_BEFORE_SIGNING =
-  /^(connect a wallet first|this transaction would fail|walletconnect cannot carry this call|wallet account does not match)/i;
+  /^(connect a wallet first|this transaction would fail|walletconnect cannot carry this call|wallet account does not match|\w+Error\()/i;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
