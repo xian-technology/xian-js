@@ -1,4 +1,5 @@
 import type { XianNumber, XianProviderRequest } from "./provider.js";
+import { isTreasuryPayoutCall } from "./treasury.js";
 
 export const XIAN_WALLETCONNECT_NAMESPACE = "xian";
 
@@ -287,6 +288,7 @@ type PolicyScopeCheck = [
 
 // Checked in order; the first failing check names why a policy does not apply.
 const POLICY_SCOPE_CHECKS: PolicyScopeCheck[] = [
+  ["always asked", (_policy, _context, action) => isTreasuryPayoutCall(action)],
   ["policy expired", (policy, context) =>
     policy.expiresAt != null && policy.expiresAt <= (context.now ?? Date.now())],
   ["origin mismatch", (policy, context) => policy.origin !== context.origin],
@@ -367,7 +369,7 @@ function policyTarget(action: XianDappAction): { contract: string; fn: string } 
  * Build a trusted-dapp policy from an approved request, or null when the
  * request cannot be scoped. The request's chi becomes the policy's `maxChi`;
  * a request without a known positive chi yields null so a policy can never
- * auto-approve unbounded fees.
+ * auto-approve unbounded fees. Payouts of the treasury never get one.
  */
 export function createXianDappPolicyForRequest(input: {
   id: string;
@@ -382,7 +384,7 @@ export function createXianDappPolicyForRequest(input: {
 }): XianDappPolicy | null {
   const action = parseXianDappAction(input.request);
   const target = action ? policyTarget(action) : null;
-  if (!action || !target) {
+  if (!action || !target || isTreasuryPayoutCall(action)) {
     return null;
   }
   const { contract, fn } = target;

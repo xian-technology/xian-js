@@ -73,3 +73,4 @@ export {
   type XianWalletConnectEvent,
   type XianWalletConnectMethod
 } from "./permissions.js";
+export { describeTreasuryPayout, isTreasuryPayoutCall, type TreasuryPayoutView } from "./treasury.js";
