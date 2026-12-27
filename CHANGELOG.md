@@ -16,6 +16,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   derivations of released wallets, and `oldPrivateKey` reads every exported form of a key.
 - `AccountVault.readCredential` finds the current keys of an account in its own master
   backup or in the backup file of a whole wallet.
+- `stakingOverview` reads the staking of an account for a wallet: the validators to choose
+  from, what each stake is worth now, open rewards, and what is on its way out.
+  `stakingCalls` has the transactions, `stakingRoom` keeps the fees for taking out again,
+  `stakeToFetch` finds what is free, and `stakeFacts`, `takeOutFacts`, `validatorStatus` and
+  `stakingRefusal` say it in words.
 - `describeTreasuryPayout` reads amount, token and recipient for `dao.pay` and
   `dao.cancel_payout`, whose arguments only carry a number.
 

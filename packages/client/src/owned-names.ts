@@ -1,17 +1,15 @@
+import { matchingEvents, type EventHistoryClient } from "./event-history.js";
 import { NAME_REGISTRY, accountName, askRegistry, avatarImage, nameRecords, nftPicture, resolveName, xianName, type NameLookupClient, type NftPicture } from "./names.js";
 import { fixed, fixedValueText } from "./numeric.js";
-import type { XianEventPage, XianIndexedEvent } from "./types.js";
+import type { XianIndexedEvent } from "./types.js";
 
-const EVENTS_PER_PAGE = 1_000;
-const MAX_PAGES = 20;
 const RECENT = 200;
 const MAX_PICTURES = 24;
 /** The registry's limit for the value of a record. */
 const MAX_RECORD_LENGTH = 256;
 
 /** What an owner's questions need from a client; `XianClient` has it. */
-export interface NameOwnerClient extends NameLookupClient {
-  getEventPage(contract: string, event: string, filters: Record<string, string>, options?: { limit?: number; afterId?: number }): Promise<XianEventPage>;
+export interface NameOwnerClient extends NameLookupClient, EventHistoryClient {
   getRecentEvents(options?: { limit?: number }): Promise<{ items: XianIndexedEvent[] }>;
   listTxsBySender(sender: string, options?: { limit?: number }): Promise<{ contract: string | null }[]>;
 }
@@ -54,7 +52,7 @@ export async function ownedNames(
 }
 
 async function ownedName(client: NameLookupClient, name: string, account: string, primary: boolean): Promise<OwnedName> {
-  const expires = readTime(await askRegistry(client, "expiry_of", { name }));
+  const expires = readTime(await askRegistry(client, "expiry_of", { name }), `${NAME_REGISTRY}.expiry_of`);
   const { avatar } = await nameRecords(client, name);
   return {
     name,
@@ -83,18 +81,8 @@ async function eventFields(
   filters: Record<string, string>,
   field: string
 ): Promise<{ values: string[]; complete: boolean }> {
-  const values: string[] = [];
-  let afterId = 0;
-  for (let count = 0; count < MAX_PAGES; count++) {
-    const page = await client.getEventPage(contract, event, filters, { limit: EVENTS_PER_PAGE, afterId });
-    for (const { dataIndexed } of page.items) {
-      const value = dataIndexed?.[field];
-      if (typeof value === "string") values.push(value);
-    }
-    if (!page.full) return { values, complete: true };
-    afterId = page.scannedId;
-  }
-  return { values, complete: false };
+  const { events, complete } = await matchingEvents(client, contract, event, filters);
+  return { values: events.map(({ dataIndexed }) => dataIndexed?.[field]).filter((value) => typeof value === "string"), complete };
 }
 
 /** What a name is to an account; `contract`: names of contracts cannot be registered. */
@@ -195,10 +183,10 @@ function registryCall(method: string, kwargs: Record<string, unknown>): NameCall
 }
 
 /** The contract language writes times as `2027-12-23 17:25:23.274418`, in UTC. */
-function readTime(text: string | null): Date | null {
+export function readTime(text: string | null, source: string): Date | null {
   if (text === null) return null;
   const time = new Date(`${text.slice(0, 19).replace(" ", "T")}Z`);
-  if (Number.isNaN(time.getTime())) throw new TypeError(`${NAME_REGISTRY}.expiry_of did not return a time.`);
+  if (Number.isNaN(time.getTime())) throw new TypeError(`${source} did not return a time.`);
   return time;
 }
 

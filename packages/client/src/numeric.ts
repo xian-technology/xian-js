@@ -1,4 +1,20 @@
-export { fixed } from "@xian-tech/types";
+import { fixed } from "@xian-tech/types";
+
+export { fixed };
+
+const SCALE = 30;
+
+/** A canonical decimal text in units of 10^-30, the smallest step of an amount. */
+export function amountUnits(amount: string): bigint {
+  const [whole, rest = ""] = amount.split(".");
+  return BigInt(whole + rest.padEnd(SCALE, "0"));
+}
+
+/** The decimal text of an amount in units of 10^-30. */
+export function amountText(units: bigint): string {
+  const digits = String(units).padStart(SCALE + 1, "0");
+  return fixed(`${digits.slice(0, -SCALE)}.${digits.slice(-SCALE)}`).__fixed__;
+}
 
 /** Get decimal text for display from a V2 decimal result. */
 export function fixedValueText(value: unknown): string | undefined {

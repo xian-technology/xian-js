@@ -15,6 +15,7 @@ Tests of the public behavior of `@xian-tech/client`.
 - `compiler*.test.ts`, `contract-proof.test.ts` — contract compiler and proofs
 - `matrict-*.test.ts` — private payments
 - `names.test.ts`, `owned-names.test.ts` — names
+- `staking.test.ts` — staking with validators
 - `fixtures/` — test vectors
 
 ## Next

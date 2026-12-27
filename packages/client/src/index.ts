@@ -24,6 +24,28 @@ export {
   type NameStanding,
   type OwnedName
 } from "./owned-names.js";
+export {
+  STAKING,
+  amountToTakeOut,
+  awaitsPayout,
+  endangersValidator,
+  rewardsReceived,
+  stakeToFetch,
+  stakingCalls,
+  stakingOverview,
+  stakingRoom,
+  type LeavingStake,
+  type OwnStake,
+  type StakePosition,
+  type StakingCall,
+  type StakingClient,
+  type StakingOverview,
+  type StakingRoom,
+  type StakingTerms,
+  type StakingValidator,
+  type StakingValidatorState
+} from "./staking.js";
+export { costWarning, daysText, readStakeAmount, stakeAmountText, stakeFacts, stakingRefusal, takeOutFacts, validatorStatus } from "./staking-words.js";
 export { compileContractArtifacts } from "./compiler.js";
 export { XianClient, ContractClient, TokenClient, MAX_RESPONSE_BYTES } from "./client.js";
 export {

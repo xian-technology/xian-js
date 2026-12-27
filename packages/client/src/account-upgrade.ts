@@ -23,7 +23,7 @@ import {
 import { accountBackupFromMaster, createAccountMaster, type AccountMasterBackup } from "./account-master.js";
 import { XianClientError } from "./errors.js";
 import { AccountTransitionDraft } from "./hybrid.js";
-import { fixed, fixedValueText } from "./numeric.js";
+import { amountText, amountUnits, fixedValueText } from "./numeric.js";
 import { isListedAccount } from "./old-accounts.js";
 import { prepareTransaction } from "./transaction.js";
 import type { TransactionReceipt, TransactionSubmission, XianSignedTransaction } from "./types.js";
@@ -68,16 +68,6 @@ export class UpgradeError extends XianClientError {
 export interface AccountUpgradeClient extends AccountRegistryClient {
   getTx(txHash: string): Promise<Pick<TransactionReceipt, "success" | "message">>;
 }
-
-const SCALE = 30;
-const units = (amount: string): bigint => {
-  const [whole, rest = ""] = amount.split(".");
-  return BigInt(whole + rest.padEnd(SCALE, "0"));
-};
-const text = (amount: bigint): string => {
-  const digits = String(amount).padStart(SCALE + 1, "0");
-  return fixed(`${digits.slice(0, -SCALE)}.${digits.slice(-SCALE)}`).__fixed__;
-};
 
 /** What an account that can't be upgraded now is told. */
 export function upgradeRefusal(status: AccountUpgradeStatus): UpgradeError | null {
@@ -257,9 +247,13 @@ export class AccountUpgradeVault extends AccountVault {
   private async price(policy: AccountPolicy, sender: string) {
     const rate = await this.client.getState("chi_cost", "S", ["value"]);
     const held = await this.client.getState("currency", "balances", [sender]);
-    const cost = units(String(policy.transition_chi)) / BigInt(rate as number);
-    const balance = units(fixedValueText(held) ?? String(held ?? 0));
-    return { cost: text(cost), balance: text(balance), ...(balance < cost ? { missing: text(cost - balance), left: null } : { missing: null, left: text(balance - cost) }) };
+    const cost = amountUnits(String(policy.transition_chi)) / BigInt(rate as number);
+    const balance = amountUnits(fixedValueText(held) ?? String(held ?? 0));
+    return {
+      cost: amountText(cost),
+      balance: amountText(balance),
+      ...(balance < cost ? { missing: amountText(cost - balance), left: null } : { missing: null, left: amountText(balance - cost) })
+    };
   }
 }
 
