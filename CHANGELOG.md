@@ -47,6 +47,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 - When the answer to a broadcast is lost, `waitForTx` still finds the receipt, and
   every error after a broadcast names the transaction in `txHash` and `nonce`.
   Before, nothing told which transaction to look up.
+- After a send that could not be prepared, the client asks the node for the next
+  nonce again. When a transaction that seemed lost arrived late, every later send
+  ended with "nonce was already used" until the page or wallet was restarted.
 - Private payments refuse an amount with a comma. "1,000" was read as 1.
 - When a phone wallet gives no answer, a site no longer says "Please try again".
   It says to look into the wallet first, because the payment may have been sent.

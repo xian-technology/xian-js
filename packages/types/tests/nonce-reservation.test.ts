@@ -57,6 +57,18 @@ describe("shared automatic nonce lifecycle", () => {
     expect((await send(reservations, async () => 12)).nonce).toBe(12);
   });
 
+  it("re-reads the network after a send that could not be prepared", async () => {
+    const reservations = manager();
+    // A lost transaction still holds nonce 7, so the caller refuses to prepare another one.
+    await expect(reservations.send(scope, {
+      readNetworkNonce: async () => 7,
+      prepare: async () => { throw new Error("nonce 7 is taken"); },
+      broadcast: async () => admitted
+    })).rejects.toThrow("nonce 7 is taken");
+    // It arrives after all, without this manager.
+    expect((await send(reservations, async () => 8)).nonce).toBe(8);
+  });
+
   it("does not reuse an admitted nonce when a later send is refused", async () => {
     const reservations = manager();
     const refused = { submitted: true, admission: "rejected", finalized: false } as const;
@@ -105,7 +117,7 @@ describe("shared automatic nonce lifecycle", () => {
       broadcast
     })).rejects.toBe(failure);
     expect(broadcast).not.toHaveBeenCalled();
-    expect((await send(reservations, async () => 99)).nonce).toBe(7);
+    expect((await send(reservations, async () => 7)).nonce).toBe(7);
   });
 
   it("releases the scope lock after a failed network lookup", async () => {

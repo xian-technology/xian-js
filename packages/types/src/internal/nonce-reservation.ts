@@ -102,6 +102,8 @@ export class NonceReservationManager {
         if (state.next !== undefined) {
           state.next = toBigInt(reservation.nonce, this.errors);
         }
+        // Why it failed may be that this nonce is used by now.
+        state.refreshRequired = true;
       });
       throw error;
     }
