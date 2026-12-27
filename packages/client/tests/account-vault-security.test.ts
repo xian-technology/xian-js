@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { AccountVault, type AccountVaultState } from "../src/account-vault.js";
 import { AccountTransitionDraft as LegacyAccountTransitionDraft, parseAccountBackup } from "../src/hybrid.js";
-import { MasterAccountTransitionDraft as AccountTransitionDraft } from "../src/account-master.js";
+import { MasterAccountTransitionDraft as AccountTransitionDraft, XianAccount } from "../src/account-master.js";
 import { Ed25519Signer } from "../src/ed25519.js";
 
 const seed = "56".repeat(32);
@@ -205,15 +205,15 @@ it("creates and signs new keys only for an address that a strict network lists w
 });
 
 it("does not downgrade a strict backup when a registry peer reports an older policy", async () => {
-  const strict = AccountTransitionDraft.create("local-test");
+  const strict = XianAccount.generate().onChain("local-test").backup;
   const h = harness();
-  h.records.set(strict.active.sender, strict.active.record);
-  await h.vault.importActive(strict.active);
-  const p = {sender:strict.active.sender,chain_id:"local-test",nonce:0,chi_supplied:100,
+  h.records.set(strict.sender, strict.record);
+  await h.vault.importActive(strict);
+  const p = {sender:strict.sender,chain_id:"local-test",nonce:0,chi_supplied:100,
     contract:"currency",function:"transfer",kwargs:{amount:1}};
   await expect(h.vault.sign({payload:p},new Ed25519Signer(seed))).rejects.toThrow(/downgrade/);
   const strictClient = {...h.client, getState: async (_: string, field: string) =>
-    field === "policy" ? {version:2,transition_chi:1000} : strict.active.record};
+    field === "policy" ? {version:2,transition_chi:1000} : strict.record};
   const current = new AccountVault(h.store, strictClient);
   expect((await current.sign({payload:p},new Ed25519Signer(seed))).metadata.tx_format).toBe("xian_account_v2");
 });

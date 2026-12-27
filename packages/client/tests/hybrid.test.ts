@@ -272,13 +272,11 @@ describe("production account authorization", { timeout: 60000 }, () => {
           kwargs: { to: "ff".repeat(32), amount: 1 }
         }
       });
-      const { MasterAccountTransitionDraft } = await import("../src/account-master.js");
-      const fresh = MasterAccountTransitionDraft.create("local-test");
-      await fresh.verifyMasterBackup(await fresh.exportMasterBackup(password), password);
-      const create = fresh.sign({...payload(fresh, "create"), sender: fresh.active.sender});
-      const strict = new HybridAccountSigner(fresh.active).signTransaction({
-        payload: {...spend.payload, sender: fresh.active.sender, nonce: 1, kwargs: {amount:2n**80n}}
-      });
+      const { XianAccount } = await import("../src/account-master.js");
+      const fresh = XianAccount.generate();
+      const call = (nonce: number) => ({payload: {...spend.payload, sender: fresh.address, nonce, kwargs: {amount:2n**80n}}});
+      const opening = fresh.signTransaction(call(0));
+      const strict = fresh.onChain("local-test").forRecord(fresh.record).signTransaction(call(1));
       const nodeCode = `import sys,json,base64
 from xian.account_registry import AccountRegistry
 from xian.utils.tx import decode_and_validate_transaction_static_bytes
@@ -294,6 +292,8 @@ for scenario in json.load(sys.stdin):
   raw=base64.b64decode(wire,validate=True)
   tx=decode_and_validate_transaction_static_bytes(raw,chain_id='local-test',account_registry=AccountRegistry(d,'local-test'))
   p=tx['payload']
+  keys=tx['metadata'].get('auth',{}).get('record')
+  if keys: d.data[('_accounts.records:'+p['sender']).encode()]=json.dumps(keys).encode()
   if p['contract']=='_accounts': d.data[('_accounts.records:'+p['sender']).encode()]=json.dumps(p['kwargs']['record']).encode()
  for wire in scenario['reject']:
   try: decode_and_validate_transaction_static_bytes(base64.b64decode(wire),chain_id='local-test',account_registry=AccountRegistry(d,'local-test'))
@@ -310,7 +310,7 @@ print('ok')`;
             { policy:1, txs:[tx,recoveryTx,spend].map(t=>prepareTransaction(t).rpcBase64),
               reject:[prepareTransaction(compact as typeof spend).rpcBase64] },
             { policy:1, txs:[tx,rotationTx,spend].map(t=>prepareTransaction(t).rpcBase64), reject:[] },
-            { policy:2, txs:[create,strict].map(t=>prepareTransaction(t).rpcBase64),
+            { policy:2, txs:[opening,strict].map(t=>prepareTransaction(t).rpcBase64),
               reject:[prepareTransaction(expanded as typeof strict).rpcBase64, damaged.toString("base64")] },
           ]), encoding: "utf8"
         }).trim()
@@ -343,12 +343,12 @@ it("rejects a substituted payload, incomplete authorization, or mixed legacy and
 });
 
 it("hashes and restores the exact strict binary transaction, and requires a known spend policy", async () => {
-  const { MasterAccountTransitionDraft } = await import("../src/account-master.js");
+  const { XianAccount } = await import("../src/account-master.js");
   const { decodeSubmittedTransaction } = await import("../src/transaction.js");
-  const d = MasterAccountTransitionDraft.create("local-test");
-  const p = {sender:d.active.sender,chain_id:"local-test",contract:"currency",function:"transfer",
+  const { backup } = XianAccount.generate().onChain("local-test");
+  const p = {sender:backup.sender,chain_id:"local-test",contract:"currency",function:"transfer",
     nonce:0,chi_supplied:100,kwargs:{amount:1}};
-  const tx = new HybridAccountSigner(d.active).signTransaction({payload:p});
+  const tx = new HybridAccountSigner(backup).forRecord(backup.record).signTransaction({payload:p});
   expect(tx.metadata.tx_format).toBe("xian_account_v2");
   const wire = prepareTransaction(tx);
   const raw = Buffer.concat([Buffer.from("XIAN\x01"), Buffer.from(tx.metadata.auth!.signature,"hex"),
@@ -358,7 +358,7 @@ it("hashes and restores the exact strict binary transaction, and requires a know
   for (const bad of [raw.subarray(0,20), Buffer.concat([raw,Buffer.from(" ")])]) {
     expect(() => decodeSubmittedTransaction(bad,"xian_vm_v2")).toThrow();
   }
-  const old = {...d.active};
+  const old = {...backup};
   delete old.policy_version;
   expect(() => new HybridAccountSigner(old).signTransaction({payload:p})).toThrow(/policy/);
   expect(new HybridAccountSigner(old,1).signTransaction({payload:p}).metadata.tx_format).toBe("xian_account_v1");
@@ -366,14 +366,14 @@ it("hashes and restores the exact strict binary transaction, and requires a know
 
 it("posts the canonical pay bytes and restores the original signed call", async () => {
   const { XianClient } = await import("../src/client.js");
-  const { MasterAccountTransitionDraft } = await import("../src/account-master.js");
+  const { XianAccount } = await import("../src/account-master.js");
   const { decodeSubmittedTransaction } = await import("../src/transaction.js");
-  const d = MasterAccountTransitionDraft.create("local-test");
+  const { backup } = XianAccount.generate().onChain("local-test");
   const record = Buffer.alloc(97241);
   record.write("XMP1\x02");
-  const p = {sender:d.active.sender,chain_id:"local-test",contract:"con_native_shielded_pool",function:"pay",
+  const p = {sender:backup.sender,chain_id:"local-test",contract:"con_native_shielded_pool",function:"pay",
     nonce:0,chi_supplied:44000,kwargs:{record:record.toString("base64")}};
-  const tx = new HybridAccountSigner(d.active).signTransaction({payload:p});
+  const tx = new HybridAccountSigner(backup).forRecord(backup.record).signTransaction({payload:p});
   const wire = prepareTransaction(tx);
   const prefix = Buffer.concat([Buffer.from("XIAN\x01"), Buffer.from(tx.metadata.auth!.signature,"hex")]);
   const expected = Buffer.concat([prefix,record,Buffer.from(canonicalAccountJson({...p,kwargs:{record:""}}))]);

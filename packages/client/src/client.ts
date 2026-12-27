@@ -5,7 +5,7 @@ import { BROADCAST_ENDPOINTS, duplicateTxMessage, executedSubmission, parseBroad
 import { BlockReceiptLookup } from "./block-receipt.js";
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
 import { DEFAULT_VM_PROFILE, fixed, fixedValueText, parseInteger, type XianVmProfile } from "./numeric.js";
-import { decodeSubmittedTransaction, hashSubmittedTransaction, prepareSubmission, prepareTransaction, type PreparedTransaction } from "./transaction.js";
+import { decodeSubmittedTransaction, hashSubmittedTransaction, isHybridSpend, prepareSubmission, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 import {
   base64ToBytes,
   base64ToUtf8,
@@ -1126,15 +1126,14 @@ export class XianClient {
     }
 
     if (tx.payload.contract === "_accounts") throw new TransactionError("use the verified account transition workflow");
+    signer = await signer.forNetwork?.(payload.chain_id, this) ?? signer;
     if (signer.signTransaction) {
       const signed = await signer.signTransaction({ payload });
       if (canonicalizeRuntime(signed.payload, this.vmProfile) !== message)
         throw new TransactionError("signer changed the transaction payload");
       const metadata = signed.metadata;
-      if (metadata.tx_format === "xian_account_v1" || metadata.tx_format === "xian_account_v2") {
-        if (this.vmProfile !== "xian_vm_v2" || Object.keys(metadata).length !== 2 ||
-            metadata.auth?.scheme !== "ed25519_ml_dsa_65_v1" ||
-            Object.keys(metadata.auth).length !== 2 || !/^[0-9a-f]{6802}$/.test(metadata.auth.signature))
+      if (metadata.tx_format !== undefined) {
+        if (this.vmProfile !== "xian_vm_v2" || !isHybridSpend(signed))
           throw new TransactionError("signer returned invalid hybrid authorization");
       } else if (Object.keys(metadata).length !== 1 || !isValidEd25519Signature(metadata.signature ?? "")) {
         throw new TransactionError("signer returned an invalid Ed25519 signature");

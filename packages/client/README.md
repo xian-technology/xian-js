@@ -87,22 +87,61 @@ committed receipts from recent blocks when the transaction index is unavailable.
 
 Use `compileContractArtifacts({ moduleName, source })` from `@xian-tech/client` with the optional WASM compiler installed to inspect a V2 artifact offline. Pass `vmProfile: "xian_vm_v1"` to reproduce archived V1 artifacts. Deployments send cleartext source to the validator.
 
-## Hybrid account custody
+## Accounts
 
-`MasterAccountTransitionDraft.create(chainId)` generates a native account with
-a 64-character lowercase hex address at `draft.active.sender`. Both Ed25519 and
-ML-DSA-65 sign each spend. The active and recovery keys are independent. Keep
-the master backup offline. The child wallet for routine use needs only active
-keys. Master backups require encryption and a password of at least 12 characters.
+On a strict network (version 2 of `_accounts.policy`) an account needs no
+registration. Its keys exist as soon as its recovery phrase does, and with them its
+address: 64 lowercase hex characters, the same on every strict network.
 
-Applications can use `AccountVault` with an encrypted, atomic store and their
-`XianClient`. Use one shared store per wallet. Call `vault.beginCreate()`, save
-the file returned by `draft.exportMasterBackup(password)`, and reopen it with
-`draft.verifyMasterBackup(contents, password)`. Fund the address to cover the
-network's transition fee and call `vault.submit(draft, "create")`. The vault
-persists the candidate before broadcasting. Call `reconcile(sender)` to check
-the committed record. Use `HybridAccountSigner` or `vault.sign` for regular
-transactions through the existing client, nonce, and broadcast interfaces.
+```ts
+import { XianAccount, XianClient } from "@xian-tech/client";
+
+const account = XianAccount.fromPhrase(phrase); // or fromPhrase(phrase, 1) for the next one
+console.log(account.address); // offline and free; the account can receive now
+
+await client.sendTx({ sender: account.address, contract: "currency", function: "transfer",
+  kwargs: { to, amount }, signer: account, waitForTx: true });
+```
+
+Ed25519 and ML-DSA-65 sign together. The first transaction carries the public keys,
+which cost no extra chi, and the network keeps them. The client finds out by itself which
+form is due: it asks for the committed keys before a signature until it has seen them.
+Several transactions sent before the first is in a block work too.
+
+- `XianAccount.generate()` makes an account without a phrase. Keep `masterSeed`.
+- `account.onChain(chainId)` is a `HybridAccountSigner` for one network. It signs permits
+  and approvals.
+- `account.signTransaction` signs offline. It carries the keys, which a strict network also
+  accepts later, as long as they were never replaced.
+- `accountToShow(client, oldAddress, newAddress)` tells a wallet which address of a phrase
+  is of use on a network, and `ACCOUNT_TEXT` has the words.
+- An `AccountError` says in plain words why an account can't sign. Its `code` is
+  `keys_replaced` (the phrase alone no longer opens the account), `not_here` (the network has
+  no such accounts) or `first_transaction_needed` (a contract can check a permit only after
+  the network has the keys).
+
+Neither a contract nor a payment service can check a signature of an account that
+never sent anything, because only the address is known.
+
+`account.master(chainId)` is the backup of these keys for one network, and
+`exportAccountMaster` encrypts it with a password of at least 12 characters. It is also the
+authority to replace the keys: pass `accountBackupFromMaster(master, "recovery")` to
+`draft.sign` or `vault.submit`. After that the new backup file opens the account, and
+the phrase does not.
+
+`createAccountMaster(chain, undefined, 0, seed, policy, version)` recomputes an account from a bare
+seed. State the version that made it: 2 up to 0.6, 3 since. Backup files of
+versions 1 and 2 stay valid and open the same accounts.
+
+### Keep keys in a wallet
+
+`AccountVault` signs for all accounts of a wallet through an encrypted, atomic store and an
+`XianClient`. Use one shared store per wallet. Pass the shown `XianAccount` as third argument;
+the vault stores nothing of it. `vault.sign(tx, legacySigner)` picks the right keys and form,
+and `reconcile(sender)` tells what the vault can do for an address. Keys of a self-made
+account that an earlier version of a wallet stored, also those with an unfinished
+registration, work at once on a strict network.
+
 `signer.signContractProof(contract, message)` signs a contract proof, such as
 an XSC-002 permit message, for `crypto.verify_account` in exactly that contract
 (signing role `contract_proof`); `verifyContractProof` checks one off chain.
@@ -127,9 +166,9 @@ The amount is decimal text, a `bigint` or a `fixed(...)` value; the deadline
 is canonical UTC `YYYY-MM-DD HH:MM:SS` text or a `Date`. Floats, other
 deadline spellings and unpaired surrogates are refused.
 
-Existing addresses can enroll while a version-1 registry allows migration.
-Version 2 accepts native creation, rotation and recovery and requires both
-signatures for spending. Both rotation and recovery require approval from the
+Existing addresses can enroll while a version-1 registry allows migration, or once on a
+strict network that lists them. Version 2 requires both signatures for spending. Keys can be
+replaced (`rotate`, `recover`) after the first transaction, with approval from the
 current recovery credential. Every transition preserves the existing address and
 nonce. Once a protected wallet has local active, retained, or pending keys, a
 missing remote record cannot switch it back to legacy signing. Transport errors
@@ -137,7 +176,9 @@ and malformed registry responses propagate to the caller.
 
 For strict version-2 ordinary spends, the transaction wire format contains the five-byte
 `XIAN\x01` tag, the 3,401-byte authorization frame, and the canonical V2
-JSON payload. Lifecycle transactions and migration-network spends use the
+JSON payload. A first transaction has the tag `XIAN\x02` and the 3,968 bytes of the four
+public keys after the frame. Its scheme is `xian_account_opening_v1`, and `auth.record`
+holds the keys. Lifecycle transactions and migration-network spends use the
 ASCII-hex envelope. `prepareTransaction(tx)` exposes the exact RPC body bytes
 in base64 via `rpcBase64`, their SHA-256 `txHash`, and canonical signed JSON
 for durable replay. The vault reads the committed policy before signing. Supply

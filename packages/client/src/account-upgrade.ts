@@ -14,15 +14,14 @@ import {
   exclusive,
   matches,
   same,
-  type AccountPolicy,
   type AccountRegistryClient,
   type AccountUpgradeKeys,
   type AccountVaultState,
   type AccountVaultStore,
 } from "./account-vault.js";
-import { accountBackupFromMaster, createAccountMaster, type AccountMasterBackup } from "./account-master.js";
+import { accountBackupFromMaster, createAccountMaster, type AccountMasterBackup, type XianAccount } from "./account-master.js";
 import { XianClientError } from "./errors.js";
-import { AccountTransitionDraft } from "./hybrid.js";
+import { AccountTransitionDraft, type AccountPolicy } from "./hybrid.js";
 import { amountText, amountUnits, fixedValueText } from "./numeric.js";
 import { isListedAccount } from "./old-accounts.js";
 import { prepareTransaction } from "./transaction.js";
@@ -35,6 +34,8 @@ export type AccountUpgradeStatus =
   | { state: "done" }
   /** The account has new keys that this vault does not have. */
   | { state: "elsewhere" }
+  /** The new account of this wallet got other keys later. The phrase alone doesn't open it anymore. */
+  | { state: "replaced" }
   /** The network does not list the address. */
   | { state: "unlisted" }
   /** The network lists the address, but accepts no new keys anymore. */
@@ -76,6 +77,7 @@ export function upgradeRefusal(status: AccountUpgradeStatus): UpgradeError | nul
       return new UpgradeError("not_available", "This network has no list of old accounts, so there is nothing to do.");
     case "done":
     case "elsewhere":
+    case "replaced":
       return new UpgradeError("already_upgraded", "This account already got its new keys.");
     case "unlisted":
       return new UpgradeError("not_listed", "This account is not on the list of old accounts of this network.");
@@ -116,10 +118,16 @@ export function upgradeNotice(status: AccountUpgradeStatus): UpgradeNotice | nul
       };
     case "unlisted":
       return {
-        title: "This account can't send here",
+        title: "This account can't be used here",
         note: "It is not on the list of old accounts.",
-        text: "It is not on the list of accounts from the old network. If you had XIAN there, import the key or recovery phrase of that account. " +
-          "If this is a new account, give it keys in Settings, Hybrid account keys. Don't send anything here before."
+        text: "This network doesn't know the key of this account, so nobody could move XIAN from its address. Don't send anything here. " +
+          "If you had XIAN on the old network, import the key or recovery phrase of that account. Otherwise add a new account: it is free and ready at once."
+      };
+    case "replaced":
+      return {
+        title: "The keys of this account were changed",
+        note: "Open the backup file from then.",
+        text: "The recovery phrase alone doesn't open this account anymore. To send, open the backup file that was saved when its keys were changed."
       };
     case "elsewhere":
       return {
@@ -138,8 +146,8 @@ export interface UpgradeNotice {
 
 /** A vault that also upgrades old accounts. */
 export class AccountUpgradeVault extends AccountVault {
-  constructor(store: AccountVaultStore, protected override readonly client: AccountUpgradeClient) {
-    super(store, client);
+  constructor(store: AccountVaultStore, protected override readonly client: AccountUpgradeClient, account?: XianAccount) {
+    super(store, client, account);
   }
 
   /** Where the upgrade of this address stands. Takes over the new keys once the network has them. */
@@ -233,9 +241,11 @@ export class AccountUpgradeVault extends AccountVault {
 
   private async statusUnlocked(sender: string): Promise<AccountUpgradeStatus> {
     const policy = await this.readPolicy();
-    if (!policy?.lists_accounts) return { state: "none" };
+    const own = this.account?.address === sender && policy?.version === 2;
+    if (!policy?.lists_accounts && !own) return { state: "none" };
     const keys = await this.reconcileUnlocked(sender);
     if (keys === "active") return { state: "done" };
+    if (own) return { state: "replaced" };
     if (await this.record(sender)) return { state: "elsewhere" };
     if (keys === "pending") return { state: "sent" };
     if (!(await isListedAccount(this.client, sender))) return { state: "unlisted" };

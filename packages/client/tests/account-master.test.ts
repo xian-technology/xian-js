@@ -84,19 +84,3 @@ describe("one master account backup", { timeout: 60000 }, () => {
     expect(canonicalAccountJson(state)).not.toContain((await importAccountMaster(nextFile, password)).master_seed);
   });
 });
-
-it("creates and restores a native account without a legacy authority", async () => {
-  const draft = MasterAccountTransitionDraft.create("local-test");
-  const file = await draft.exportMasterBackup(password);
-  await draft.verifyMasterBackup(file, password);
-  const master = await importAccountMaster(file, password);
-  expect(master.version).toBe(2);
-  expect(accountBackupFromMaster(master, "active")).toEqual(draft.active);
-  const p = { chain_id: "local-test", sender: draft.active.sender, nonce: 0, chi_supplied: 1000,
-    contract: "_accounts", function: "create", kwargs: { record: draft.active.record } };
-  const auth = draft.sign(p).metadata.auth!;
-  expect(Object.keys(auth).sort()).toEqual(["recovery_proof", "scheme", "signature"]);
-  expect(auth.scheme).toBe("xian_account_create_v1");
-  expect(verifyAccountAuthorization(master.record.active, 0, p, auth.signature, "new_active")).toBe(true);
-  expect(verifyAccountAuthorization(master.record.recovery, 0, p, auth.recovery_proof!, "new_recovery")).toBe(true);
-});

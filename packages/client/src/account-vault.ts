@@ -2,19 +2,24 @@ import {
   AccountTransitionDraft,
   HybridAccountSigner,
   canonicalAccountJson,
+  isNativeAccount,
   parseAccountBackup,
+  parseAccountPolicy,
   parseAccountRecord,
   type AccountBackup,
   type AccountKeyRole,
   type AccountOperation,
+  type AccountPolicy,
   type AccountRecord,
 } from "./hybrid.js";
+import { AccountError } from "./errors.js";
 import {
   MasterAccountTransitionDraft,
   accountBackupFromMaster,
   parseAccountMaster,
   readAccountCredential,
   type AccountMasterBackup,
+  type XianAccount,
 } from "./account-master.js";
 import { isListedAccount } from "./old-accounts.js";
 import { canonicalizeRuntime, decodeRuntime } from "./encoding.js";
@@ -49,13 +54,6 @@ export interface AccountVaultStore {
   load(): Promise<AccountVaultState | null>;
   save(state: AccountVaultState): Promise<void>;
 }
-export interface AccountPolicy {
-  version: 1 | 2;
-  transition_chi: number | bigint;
-  enrollment_open: boolean;
-  /** Whether this network is strict and lists the addresses of an old one. */
-  lists_accounts: boolean;
-}
 export interface AccountRegistryClient {
   getChainId(): Promise<string>;
   getNonce(sender: string): Promise<number | bigint>;
@@ -68,6 +66,11 @@ export interface AccountRegistryClient {
 }
 export const same = (a: unknown, b: unknown) =>
   canonicalAccountJson(a) === canonicalAccountJson(b);
+/** What a network knows about an account, and which rules it has if it knows nothing. */
+interface Committed { record: AccountRecord | null; strict: boolean }
+/** Whether these keys sign for their account now. The keys of a native account do before the network knows them. */
+const areCurrent = (backup: AccountBackup, { record, strict }: Committed) =>
+  record === null ? strict && isNativeAccount(backup) : same(backup.record, record);
 export const matches = (a: { chain_id: string; sender: string }, chain: string, sender: string) =>
   a.chain_id === chain && a.sender === sender;
 export function parseAccountVault(value: unknown): AccountVaultState {
@@ -152,16 +155,14 @@ export class AccountVault {
   constructor(
     protected readonly store: AccountVaultStore,
     protected readonly client: AccountRegistryClient,
+    /** The new account that this wallet shows, if it does. Its keys come from the wallet, so nothing of it is stored. */
+    protected readonly account?: XianAccount,
   ) {}
   begin(
     sender: string,
-    operation: Exclude<AccountOperation, "create">,
+    operation: AccountOperation,
   ): Promise<MasterAccountTransitionDraft> {
     return exclusive(this.store, () => this.beginUnlocked(sender, operation));
-  }
-  async beginCreate(): Promise<MasterAccountTransitionDraft> {
-    const policy = await this.policy();
-    return MasterAccountTransitionDraft.create(await this.client.getChainId(), policy.version);
   }
   submit(
     draft: AccountTransitionDraft,
@@ -215,8 +216,8 @@ export class AccountVault {
     if (!senders.has(sender) && senders.size > 1)
       throw new Error("This file has the keys of several accounts. Enter the address of the account you mean.");
     const account = senders.has(sender) ? sender : found[0]!.sender;
-    const record = await this.record(account);
-    const current = found.find((backup) => backup.sender === account && same(backup.record, record));
+    const committed = await this.committed(account);
+    const current = found.find((backup) => backup.sender === account && areCurrent(backup, committed));
     if (!current) throw new Error("The keys in this file are not the current keys of the account.");
     return current;
   }
@@ -241,37 +242,21 @@ export class AccountVault {
     const raw = await this.client.getState("_accounts", "records", [sender]);
     return raw === null ? null : parseAccountRecord(raw);
   }
+  private async committed(sender: string): Promise<Committed> {
+    const record = await this.record(sender);
+    return { record, strict: record === null && (await this.readPolicy())?.version === 2 };
+  }
+  /** The keys of the shown new account on this chain, if `sender` is that account. */
+  private own(chain: string, sender: string): AccountBackup[] {
+    return this.account?.address === sender ? [this.account.onChain(chain).backup] : [];
+  }
   async policy(): Promise<AccountPolicy> {
     const policy = await this.readPolicy();
     if (!policy) throw new Error("account authorization is not enabled on this network");
     return policy;
   }
   protected async readPolicy(): Promise<AccountPolicy | null> {
-    const p = (await this.client.getState("_accounts", "policy")) as Record<
-      string,
-      unknown
-    > | null;
-    if (p === null) return null;
-    // Version 2 has `enrollment_open` only where old addresses are listed.
-    const enrolls = p?.version === 1 || Object.hasOwn(p ?? {}, "enrollment_open");
-    if (
-      !p ||
-      (p.version !== 1 && p.version !== 2) ||
-      Object.keys(p).sort().join(",") !== (enrolls ? "enrollment_open,transition_chi,version" : "transition_chi,version") ||
-      (enrolls && typeof p.enrollment_open !== "boolean") ||
-      !["number", "bigint"].includes(typeof p.transition_chi) ||
-      (typeof p.transition_chi === "number" &&
-        !Number.isSafeInteger(p.transition_chi)) ||
-      BigInt(p.transition_chi as number | bigint) <= 0n ||
-      BigInt(p.transition_chi as number | bigint) >= 1n << 64n
-    )
-      throw new Error("account authorization is not enabled on this network");
-    return {
-      transition_chi: p.transition_chi as number | bigint,
-      version: p.version,
-      enrollment_open: p.enrollment_open === true,
-      lists_accounts: p.version === 2 && enrolls,
-    };
+    return parseAccountPolicy(await this.client.getState("_accounts", "policy"));
   }
   private async requireListed(policy: AccountPolicy, sender: string): Promise<void> {
     if (policy.version === 2 && !(await isListedAccount(this.client, sender)))
@@ -279,18 +264,17 @@ export class AccountVault {
   }
   private async beginUnlocked(
     sender: string,
-    operation: Exclude<AccountOperation, "create">,
+    operation: AccountOperation,
   ): Promise<MasterAccountTransitionDraft> {
     const chain = await this.client.getChainId(),
       policy = await this.policy(),
       record = await this.record(sender);
-    if (
-      operation === "enroll"
-        ? record !== null || !policy.enrollment_open
-        : record === null
-    )
-      throw new Error("account is not eligible for this transition");
-    if (operation === "enroll") await this.requireListed(policy, sender);
+    if (record === null && operation !== "enroll")
+      throw new Error("The keys of this account can be replaced after its first transaction.");
+    if (operation === "enroll") {
+      if (record !== null || !policy.enrollment_open) throw new Error("account is not eligible for this transition");
+      await this.requireListed(policy, sender);
+    }
     const state = await this.state();
     if (state.pending.some((p) => matches(p.candidate, chain, sender)))
       throw new Error(
@@ -317,8 +301,8 @@ export class AccountVault {
       policy = await this.policy();
     if (
       chain !== b.chain_id ||
-      ((operation === "enroll" || operation === "create")
-        ? record !== null || (operation === "enroll" && !policy.enrollment_open)
+      (operation === "enroll"
+        ? record !== null || !policy.enrollment_open
         : !authority || typeof authority === "string" || !same(record, authority.record))
     )
       throw new Error("account state changed; do not enroll with stale keys");
@@ -347,20 +331,15 @@ export class AccountVault {
     sender: string,
   ): Promise<"pending" | "active" | "legacy" | "missing-keys"> {
     const chain = await this.client.getChainId(),
-      record = await this.record(sender),
+      known = await this.committed(sender),
+      { record } = known,
       state = await this.state();
+    const current = (b: AccountBackup) => matches(b, chain, sender) && areCurrent(b, known);
     const pending = state.pending.find((p) =>
       matches(p.candidate, chain, sender),
     );
-    const recovered = (state.retained ?? []).find(
-      (b) => matches(b, chain, sender) && same(record, b.record),
-    );
-    if (
-      recovered &&
-      !state.active.some(
-        (b) => matches(b, chain, sender) && same(b.record, record),
-      )
-    ) {
+    const recovered = (state.retained ?? []).find(current);
+    if (recovered && !state.active.some(current)) {
       state.active.push(recovered);
       await this.save(state);
     }
@@ -369,7 +348,7 @@ export class AccountVault {
     );
     const committed = upgrade
       ? accountBackupFromMaster(upgrade.master, "active")
-      : pending && same(record, pending.candidate.record) && pending.candidate;
+      : pending && current(pending.candidate) && pending.candidate;
     if (committed) {
       // Recovered wallets may use an older seed as their encrypted local identity
       // anchor. Preserve its binding across rotations and full-backup restoration.
@@ -385,14 +364,8 @@ export class AccountVault {
       return "active";
     }
     if (pending) return "pending";
-    if (record === null) {
-      return (await this.readPolicy())?.version === 2 ? "missing-keys" : "legacy";
-    }
-    return state.active.some(
-      (b) => matches(b, chain, sender) && same(b.record, record),
-    )
-      ? "active"
-      : "missing-keys";
+    if ([...state.active, ...this.own(chain, sender)].some(current)) return "active";
+    return record === null && !known.strict ? "legacy" : "missing-keys";
   }
   /** Stops local retries only. A broadcast may still commit: retain its spending keys. */
   private async archivePendingUnlocked(sender: string): Promise<void> {
@@ -419,7 +392,7 @@ export class AccountVault {
     );
     if (!pending) throw new Error("no pending transition");
     if ((await this.reconcileUnlocked(sender)) === "active")
-      throw new Error("transition already committed");
+      throw new Error("this account is ready; there is nothing to send again");
     return this.client.broadcastTx(pending.transaction);
   }
   private async importActiveUnlocked(backup: AccountBackup): Promise<void> {
@@ -428,7 +401,7 @@ export class AccountVault {
     if (
       b.role !== "active" ||
       b.chain_id !== chain ||
-      !same(b.record, await this.record(b.sender))
+      !areCurrent(b, await this.committed(b.sender))
     )
       throw new Error(
         "active backup does not match the committed account on this chain",
@@ -445,11 +418,13 @@ export class AccountVault {
   private async activeUnlocked(sender: string): Promise<AccountBackup> {
     await this.reconcileUnlocked(sender);
     const chain = await this.client.getChainId(),
-      record = await this.record(sender),
-      state = await this.state();
-    const b = state.active.find(
-      (b) => matches(b, chain, sender) && same(b.record, record),
+      known = await this.committed(sender),
+      state = await this.state(),
+      own = this.own(chain, sender);
+    const b = [...state.active, ...own].find(
+      (b) => matches(b, chain, sender) && areCurrent(b, known),
     );
+    if (!b && own.length > 0) throw new AccountError(known.record ? "keys_replaced" : "not_here");
     if (!b)
       throw new Error(
         "current hybrid keys unavailable; restore the active backup or recover with the recovery backup",
@@ -472,6 +447,7 @@ export class AccountVault {
     }
     if ((await this.readPolicy())?.version === 2)
       throw new Error("hybrid authorization is required by this network");
+    if (this.account?.address === sender) throw new AccountError("not_here");
   }
   private async signUnlocked(
     tx: XianUnsignedTransaction,
@@ -479,9 +455,9 @@ export class AccountVault {
   ): Promise<XianSignedTransaction> {
     const {sender, chain_id: chain} = tx.payload;
     if (chain !== await this.client.getChainId()) throw new Error("wrong account chain");
-    const record = await this.record(sender);
-    if (record !== null) {
-      const backup = (await this.state()).active.find(b => matches(b, chain, sender) && same(b.record, record))
+    const known = await this.committed(sender), { record } = known;
+    if (record !== null || (known.strict && await this.reconcileUnlocked(sender) === "active")) {
+      const backup = (await this.state()).active.find(b => matches(b, chain, sender) && areCurrent(b, known))
         ?? await this.activeUnlocked(sender);
       const policy = await this.policy();
       if (backup.policy_version === 2 && policy.version === 1) {
@@ -490,12 +466,12 @@ export class AccountVault {
       if (backup.policy_version !== policy.version) {
         // Pin a confirmed upgrade before signing. A stale peer cannot revert it.
         const state = await this.state();
-        const index = state.active.findIndex(b => matches(b, chain, sender) && same(b.record, record));
+        const index = state.active.findIndex(b => matches(b, chain, sender) && areCurrent(b, known));
         if (index < 0) throw new Error("active account changed while recording policy");
         state.active[index] = { ...backup, policy_version: policy.version };
         await this.save(state);
       }
-      return new HybridAccountSigner({ ...backup, policy_version: policy.version }).signTransaction(tx);
+      return new HybridAccountSigner({ ...backup, policy_version: policy.version }).forRecord(record).signTransaction(tx);
     }
     await this.assertLegacyAllowed(chain, sender);
     if (tx.payload.contract === "_accounts")

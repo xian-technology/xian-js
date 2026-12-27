@@ -92,6 +92,7 @@ export {
   AbciError,
   NonceReservationError,
   ResponseTooLargeError,
+  AccountError,
   RpcError,
   SimulationError,
   TokenNotFoundError,
@@ -99,7 +100,8 @@ export {
   TransportError,
   TxNotFoundError,
   TxTimeoutError,
-  XianClientError
+  XianClientError,
+  type AccountErrorCode
 } from "./errors.js";
 export { WatchApi } from "./watch.js";
 export type * from "./types.js";
@@ -131,6 +133,7 @@ export {
   type AccountUpgradeStatus,
   type UpgradeErrorCode
 } from "./account-upgrade.js";
+export { ACCOUNT_TEXT, accountToShow, type ShownAccount } from "./account-choice.js";
 export {
   listedAccounts,
   oldPhraseKeys,

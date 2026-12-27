@@ -235,13 +235,13 @@ describe("upgrade of an old account", { timeout: 60_000 }, () => {
 
   it("has words for every account that can't send, and none for the others", () => {
     for (const state of ["none", "done"] as const) expect(upgradeNotice({ state })).toBeNull();
-    for (const state of ["elsewhere", "unlisted", "closed", "sent"] as const) expect(upgradeNotice({ state })!.text).toMatch(/\.$/);
+    for (const state of ["elsewhere", "replaced", "unlisted", "closed", "sent"] as const) expect(upgradeNotice({ state })!.text).toMatch(/\.$/);
     // Where money would be lost, the holder is told.
     for (const state of ["unlisted", "closed"] as const) expect(upgradeNotice({ state })!.text).toContain("Don't send anything here");
     const open = { state: "open", cost: "8.192", balance: "3", left: null, keys: "none" } as const;
     expect(upgradeNotice({ ...open, missing: null })!.text).not.toContain("8.192");
     expect(upgradeNotice({ ...open, missing: "5.192" })!.text).toContain("costs 8.192 XIAN, and 5.192 XIAN are missing");
-    const words = [...(["elsewhere", "unlisted", "closed", "sent"] as const).map((state) => upgradeNotice({ state })), upgradeNotice({ ...open, missing: "1" })];
+    const words = [...(["elsewhere", "replaced", "unlisted", "closed", "sent"] as const).map((state) => upgradeNotice({ state })), upgradeNotice({ ...open, missing: "1" })];
     expect(words.map((notice) => `${notice!.title} ${notice!.text}`).join(" ")).not.toMatch(/enroll|ML-DSA|policy|legacy/i);
   });
 

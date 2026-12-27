@@ -3,13 +3,19 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { bytesToHex, bytesToUtf8, decodeRuntime, encodeRuntime, hexToBytes, parseTransactionWire, utf8ToBytes } from "./encoding.js";
 import { DEFAULT_VM_PROFILE, type XianVmProfile } from "./numeric.js";
-import type { XianSignedTransaction } from "./types.js";
+import { OPENING_SCHEME, SCHEME, isNativeAccount, parseAccountRecord } from "./hybrid.js";
+import type { XianAccountRecord, XianSignedTransaction } from "./types.js";
 
 const COMPACT_TAG = utf8ToBytes("XIAN\x01");
+/** A first transaction: the public keys of the account stand between the frame and the body. */
+const OPENING_TAG = utf8ToBytes("XIAN\x02");
+const KEY_BYTES = { ed25519: 32, ml_dsa_65: 1952 };
+const OPENING_KEY_BYTES = 2 * (KEY_BYTES.ed25519 + KEY_BYTES.ml_dsa_65);
 const AUTH_TAG = utf8ToBytes("XIAN-ACCOUNT-AUTH\0\x01\x01");
+/** The keys that a transaction carries are those of epoch 0. */
+const OPENING_AUTH_TAG = concatBytes(AUTH_TAG, new Uint8Array(8));
 export const COMPACT_AUTH_BYTES = 3401;
 const MAX_PAYLOAD_BYTES = 131072;
-const HYBRID_SCHEME = "ed25519_ml_dsa_65_v1";
 
 export interface PreparedTransaction {
   readonly json: string;
@@ -28,10 +34,38 @@ function startsWith(bytes: Uint8Array, tag: Uint8Array): boolean {
   return tag.every((value, index) => bytes[index] === value);
 }
 
-function checkCompact(payload: Uint8Array, auth: Uint8Array): void {
+function checkCompact(payload: Uint8Array, auth: Uint8Array, opening: boolean): void {
   if (!payload.length || payload.length > MAX_PAYLOAD_BYTES ||
-      auth.length !== COMPACT_AUTH_BYTES || !startsWith(auth, AUTH_TAG))
+      auth.length !== COMPACT_AUTH_BYTES || !startsWith(auth, opening ? OPENING_AUTH_TAG : AUTH_TAG))
     throw new TypeError("invalid compact authorization frame");
+}
+
+function keyBytes({ active, recovery }: XianAccountRecord): Uint8Array {
+  return concatBytes(...[active, recovery].flatMap((keys) => [hexToBytes(keys.ed25519), hexToBytes(keys.ml_dsa_65)]));
+}
+
+/** The record of a first transaction. Its keys have to give the sender's address. */
+function openingRecord(value: unknown, sender: string): XianAccountRecord {
+  const record = parseAccountRecord(value);
+  if (!isNativeAccount({ sender, record })) throw new TypeError("the carried keys do not belong to the sender");
+  return record;
+}
+
+function readKeys(bytes: Uint8Array): unknown {
+  let at = 0;
+  const next = (size: number) => bytesToHex(bytes.subarray(at, at += size));
+  const pair = () => ({ ed25519: next(KEY_BYTES.ed25519), ml_dsa_65: next(KEY_BYTES.ml_dsa_65) });
+  return { version: 1, epoch: 0, active: pair(), recovery: pair() };
+}
+
+/** Whether this is a complete hybrid authorization of a spend, and nothing else. */
+export function isHybridSpend({ metadata }: XianSignedTransaction): boolean {
+  if (metadata.tx_format === undefined || Object.keys(metadata).length !== 2) return false;
+  const { auth, tx_format } = metadata;
+  if (auth === undefined || !/^[0-9a-f]{6802}$/.test(auth.signature)) return false;
+  const fields = Object.keys(auth).sort().join();
+  return auth.scheme === SCHEME ? fields === "scheme,signature"
+    : auth.scheme === OPENING_SCHEME && tx_format === "xian_account_v2" && fields === "record,scheme,signature";
 }
 
 const PAY_MAGIC = utf8ToBytes("XMP1\x02");
@@ -76,20 +110,19 @@ export function prepareTransaction(tx: XianSignedTransaction, profile: XianVmPro
 // only exposes immutable strings, even when the caller saves it for recovery.
 export function prepareSubmission(tx: XianSignedTransaction, profile: XianVmProfile) {
   const format = tx.metadata.tx_format;
-  if (format !== undefined && (profile !== "xian_vm_v2" || !["xian_account_v1","xian_account_v2"].includes(format)))
+  if (format !== undefined && (profile !== "xian_vm_v2" || !["xian_account_v1", "xian_account_v2"].includes(format)))
     throw new TypeError("unsupported hybrid transaction format or VM profile");
   const json = encodeRuntime(tx, profile);
   let rpcHex: string | undefined, raw: Uint8Array;
-  if (format === "xian_account_v2") {
-    const auth = tx.metadata.auth;
-    if (Object.keys(tx).length !== 2 || Object.keys(tx.metadata).length !== 2 ||
-        tx.payload.contract === "_accounts" || auth?.scheme !== HYBRID_SCHEME ||
-        Object.keys(auth).length !== 2 || !/^[0-9a-f]{6802}$/.test(auth.signature))
+  const compact = format === "xian_account_v2", opening = compact && tx.metadata.auth?.scheme === OPENING_SCHEME;
+  if (compact) {
+    if (Object.keys(tx).length !== 2 || tx.payload.contract === "_accounts" || !isHybridSpend(tx))
       throw new TypeError("invalid compact transaction");
     const payload = utf8ToBytes(encodeRuntime(tx.payload, profile));
-    const signature = hexToBytes(auth.signature);
-    checkCompact(payload, signature);
-    raw = concatBytes(COMPACT_TAG, signature, compactBody(tx.payload, payload, profile));
+    const signature = hexToBytes(tx.metadata.auth!.signature);
+    checkCompact(payload, signature, opening);
+    const keys = opening ? keyBytes(openingRecord(tx.metadata.auth!.record, tx.payload.sender)) : new Uint8Array();
+    raw = concatBytes(opening ? OPENING_TAG : COMPACT_TAG, signature, keys, compactBody(tx.payload, payload, profile));
   } else {
     rpcHex = bytesToHex(utf8ToBytes(json));
     if (format && rpcHex.length > 524288) throw new RangeError("account transaction exceeds wire limit");
@@ -101,18 +134,22 @@ export function prepareSubmission(tx: XianSignedTransaction, profile: XianVmProf
     get rpcBase64() { return b64(raw); },
     txHash: hashSubmittedTransaction(raw)
   });
-  const binary = format === "xian_account_v2" && isPrivatePayment(tx.payload);
+  const binary = compact && isPrivatePayment(tx.payload);
   return { prepared, binaryBody: binary ? raw.slice() : undefined };
 
 }
 
 export function decodeSubmittedTransaction(raw: Uint8Array, profile: XianVmProfile): unknown {
-  if (startsWith(raw, COMPACT_TAG)) {
-    const offset = COMPACT_TAG.length + COMPACT_AUTH_BYTES;
-    const signature = raw.subarray(COMPACT_TAG.length, offset), bytes = raw.subarray(offset);
-    checkCompact(bytes, signature);
-    const payload = decodeBody(bytes, profile);
-    return { payload, metadata: { tx_format: "xian_account_v2", auth: { scheme: HYBRID_SCHEME, signature: bytesToHex(signature) } } };
+  const opening = startsWith(raw, OPENING_TAG);
+  if (opening || startsWith(raw, COMPACT_TAG)) {
+    const offset = COMPACT_TAG.length + COMPACT_AUTH_BYTES, body = offset + (opening ? OPENING_KEY_BYTES : 0);
+    const frame = raw.subarray(COMPACT_TAG.length, offset), bytes = raw.subarray(body);
+    checkCompact(bytes, frame, opening);
+    const payload = decodeBody(bytes, profile), signature = bytesToHex(frame);
+    const auth = opening
+      ? { scheme: OPENING_SCHEME, signature, record: openingRecord(readKeys(raw.subarray(offset, body)), payload.sender) }
+      : { scheme: SCHEME, signature };
+    return { payload, metadata: { tx_format: "xian_account_v2", auth } };
   }
   const ascii = bytesToUtf8(raw);
   const text = ascii.startsWith("{") ? ascii : bytesToUtf8(hexToBytes(ascii));

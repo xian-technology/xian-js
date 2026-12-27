@@ -14,9 +14,22 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   does not exist, as in `xian-tech-py`. They returned `null`, also when the node
   was only busy; now that throws the error of the failed read. An account without
   an entry has 0. Show an error as unknown, never as a balance of 0.
+- A new account needs no registration on a strict network, so the operation `create` is gone:
+  `MasterAccountTransitionDraft.create`, `AccountVault.beginCreate`, and `create` in
+  `AccountOperation`. Use `XianAccount`. Accounts whose registration a wallet stored
+  earlier work at once.
+- `createAccountMaster` makes masters of version 3, whose address is the same on every strict
+  network. With a bare seed and no address it needs the version that made the account.
+  Backup files of versions 1 and 2 open the same accounts as before.
 
 ### Added
 
+- `XianAccount`: an account from a recovery phrase, offline and free. Its address is known at
+  once, it can receive, and it simply sends. The first transaction carries the public keys;
+  the client finds out by itself when that is due.
+- `accountToShow` tells a wallet which address of a phrase is of use on a network.
+- `AccountError` says in plain words why an account can't sign: its keys were replaced, the
+  network has no such accounts, or a permit needs a first transaction.
 - Sites can connect a wallet on another device: `enableWalletConnect()` in
   `@xian-tech/web-kit` offers the browser extension and WalletConnect in one
   dialog. It contains WalletConnect 2.26.2 under the WalletConnect Community

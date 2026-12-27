@@ -80,3 +80,21 @@ export class NonceReservationError extends TransactionError {
 }
 
 export class TxTimeoutError extends XianClientError {}
+
+export type AccountErrorCode = "keys_replaced" | "not_here" | "first_transaction_needed";
+
+const ACCOUNT_ERRORS: Record<AccountErrorCode, string> = {
+  keys_replaced:
+    "The keys of this account were changed, so the recovery phrase alone doesn't open it anymore. " +
+    "Open the backup file that was saved when they were changed.",
+  not_here: "This network doesn't support this kind of account. Nothing was sent. Don't use its address here.",
+  first_transaction_needed:
+    "This account has not sent anything yet, so no contract can check its signature. Send any transaction first, then try again."
+};
+
+/** Why an account can't sign, in words for its holder. */
+export class AccountError extends XianClientError {
+  constructor(readonly code: AccountErrorCode) {
+    super(ACCOUNT_ERRORS[code]);
+  }
+}

@@ -15,27 +15,23 @@ import {
   decodeRuntime,
   encodeRuntime,
 } from "./encoding.js";
+import { AccountError } from "./errors.js";
 import type {
+  XianAccountKeys,
+  XianAccountNetwork,
+  XianAccountRecord,
   XianSigner,
   XianSignedTransaction,
   XianUnsignedTransaction,
   XianTxPayload,
 } from "./types.js";
 
-export interface HybridPublicKeys {
-  ed25519: string;
-  ml_dsa_65: string;
-}
+export type HybridPublicKeys = XianAccountKeys;
 export interface HybridSecretKeys {
   ed25519_seed: string;
   ml_dsa_65: string;
 }
-export interface AccountRecord {
-  version: 1;
-  epoch: number | bigint;
-  active: HybridPublicKeys;
-  recovery: HybridPublicKeys;
-}
+export type AccountRecord = XianAccountRecord;
 export type AccountKeyRole = "active" | "recovery";
 export interface AccountBackup {
   version: 1 | 2;
@@ -47,8 +43,10 @@ export interface AccountBackup {
   role: AccountKeyRole;
   secret: HybridSecretKeys;
 }
-export type AccountOperation = "create" | "enroll" | "rotate" | "recover";
-const SCHEME = "ed25519_ml_dsa_65_v1";
+export type AccountOperation = "enroll" | "rotate" | "recover";
+export const SCHEME = "ed25519_ml_dsa_65_v1";
+/** The scheme of a first transaction, which carries the keys. */
+export const OPENING_SCHEME = "xian_account_opening_v1";
 const MAX64 = (1n << 64n) - 1n;
 const MAX_BACKUP = 100_000;
 function uint(v: unknown): bigint {
@@ -156,8 +154,15 @@ export function accountAddress(record: AccountRecord): string {
     bytes(r.active.ed25519, 32), bytes(r.active.ml_dsa_65, 1952),
     bytes(r.recovery.ed25519, 32), bytes(r.recovery.ml_dsa_65, 1952))));
 }
+/**
+ * Whether the address follows from the keys. Such an account can send before the network
+ * knows it: its first transactions carry the keys. All others have to be known first.
+ */
+export function isNativeAccount(account: { sender: string; record: AccountRecord }): boolean {
+  return uint(account.record.epoch) === 0n && accountAddress(account.record) === account.sender;
+}
 
-const ROLES = ["transaction", "authority", "new_active", "new_recovery", "contract_proof", "wallet_approval"];
+const ROLES = ["transaction", "opening", "authority", "new_active", "new_recovery", "contract_proof", "wallet_approval"];
 function lengthFramed(message: Uint8Array): Uint8Array {
   if (!message.length || message.length > 131072)
     throw new Error("account payload exceeds limit");
@@ -295,6 +300,38 @@ export function parsePolicyVersion(version: unknown): 1 | 2 {
   return version;
 }
 
+export interface AccountPolicy {
+  version: 1 | 2;
+  transition_chi: number | bigint;
+  enrollment_open: boolean;
+  /** Whether this network is strict and lists the addresses of an old one. */
+  lists_accounts: boolean;
+}
+/** The account policy of a network, or null if it only has Ed25519 accounts. */
+export function parseAccountPolicy(value: unknown): AccountPolicy | null {
+  if (value === null) return null;
+  const p = value as Record<string, unknown> | undefined;
+  // Version 2 has `enrollment_open` only where old addresses are listed.
+  const enrolls = p?.version === 1 || Object.hasOwn(p ?? {}, "enrollment_open");
+  if (
+    !p ||
+    (p.version !== 1 && p.version !== 2) ||
+    Object.keys(p).sort().join(",") !== (enrolls ? "enrollment_open,transition_chi,version" : "transition_chi,version") ||
+    (enrolls && typeof p.enrollment_open !== "boolean") ||
+    !["number", "bigint"].includes(typeof p.transition_chi) ||
+    (typeof p.transition_chi === "number" && !Number.isSafeInteger(p.transition_chi)) ||
+    BigInt(p.transition_chi as number | bigint) <= 0n ||
+    BigInt(p.transition_chi as number | bigint) >= 1n << 64n
+  )
+    throw new Error("account authorization is not enabled on this network");
+  return {
+    transition_chi: p.transition_chi as number | bigint,
+    version: p.version,
+    enrollment_open: p.enrollment_open === true,
+    lists_accounts: p.version === 2 && enrolls,
+  };
+}
+
 export function parseAccountBackup(value: unknown): AccountBackup {
   exact(value, [
     "version",
@@ -401,6 +438,8 @@ export async function decryptAccountBackup(
 export class HybridAccountSigner implements XianSigner {
   readonly backup: AccountBackup;
   readonly policyVersion?: 1 | 2;
+  /** Whether the network has the record of this account. Undefined: nobody asked yet. */
+  private known?: boolean;
   constructor(backup: AccountBackup, policyVersion?: 1 | 2) {
     this.backup = parseAccountBackup(backup);
     this.policyVersion = policyVersion === undefined ? this.backup.policy_version : parsePolicyVersion(policyVersion);
@@ -412,6 +451,25 @@ export class HybridAccountSigner implements XianSigner {
   getAddress(): string {
     return this.backup.sender;
   }
+  private get opens(): boolean {
+    return !this.known && this.policyVersion === 2 && isNativeAccount(this.backup);
+  }
+  /** Asks the network, as long as it matters, whether it has the keys of this account already. */
+  async forNetwork(chainId: string, network: XianAccountNetwork): Promise<this> {
+    if (chainId !== this.backup.chain_id) throw new Error("the account keys belong to another chain");
+    if (!this.opens) return this;
+    const committed = await network.getState("_accounts", "records", [this.backup.sender]);
+    if (committed === null && parseAccountPolicy(await network.getState("_accounts", "policy"))?.version !== 2)
+      throw new AccountError("not_here");
+    return this.forRecord(committed);
+  }
+  /** The same with the record that a strict network has. Refuses if it has other keys. */
+  forRecord(committed: unknown): this {
+    if (committed !== null && canonicalAccountJson(committed) !== canonicalAccountJson(this.backup.record))
+      throw new AccountError("keys_replaced");
+    this.known = committed !== null;
+    return this;
+  }
   signMessage(): never {
     throw new Error(
       "hybrid account message signing is not supported by the legacy message protocol",
@@ -419,6 +477,7 @@ export class HybridAccountSigner implements XianSigner {
   }
   /** A contract proof (for example an XSC-002 permit) for `crypto.verify_account` in `contract`. */
   signContractProof(contract: string, message: string): string {
+    if (this.known === false) throw new AccountError("first_transaction_needed");
     const b = this.backup;
     return signProof(
       b.record.active, b.secret, b.record.epoch, contractProofPayload(contract, b.sender, message), "contract_proof",
@@ -446,19 +505,15 @@ export class HybridAccountSigner implements XianSigner {
       tx.payload.contract === "_accounts"
     )
       throw new Error("account, chain or operation mismatch");
+    const sign = (role: string) =>
+      signAccountAuthorization(b.record.active, b.secret, b.record.epoch, tx.payload, role);
     return {
       payload: tx.payload,
       metadata: {
         tx_format: this.policyVersion === 2 ? "xian_account_v2" : "xian_account_v1",
-        auth: {
-          scheme: SCHEME,
-          signature: signAccountAuthorization(
-            b.record.active,
-            b.secret,
-            b.record.epoch,
-            tx.payload,
-          ),
-        },
+        auth: this.opens
+          ? { scheme: OPENING_SCHEME, signature: sign("opening"), record: b.record }
+          : { scheme: SCHEME, signature: sign("transaction") },
       },
     };
   }
@@ -540,22 +595,12 @@ export class AccountTransitionDraft {
       payload.chain_id !== this.active.chain_id ||
       payload.sender !== this.active.sender ||
       payload.contract !== "_accounts" ||
-      !["create", "enroll", "rotate", "recover"].includes(payload.function) ||
+      !["enroll", "rotate", "recover"].includes(payload.function) ||
       Object.keys(payload.kwargs).join() !== "record" ||
       canonicalAccountJson(payload.kwargs.record) !==
         canonicalAccountJson(this.active.record)
     )
       throw new Error("transition draft does not match payload");
-    if (payload.function === "create") {
-      const r = this.active.record;
-      if (authority !== undefined || accountAddress(r) !== payload.sender)
-        throw new Error("invalid native account address or authority");
-      return { payload, metadata: { tx_format: "xian_account_v1", auth: {
-        scheme: "xian_account_create_v1",
-        signature: signAccountAuthorization(r.active, this.active.secret, 0, payload, "new_active"),
-        recovery_proof: signAccountAuthorization(r.recovery, this.recovery.secret, 0, payload, "new_recovery"),
-      } } };
-    }
     let signature: string;
     if (payload.function === "enroll") {
       if (

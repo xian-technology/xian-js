@@ -6,15 +6,23 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { deriveBackupKey, requireBackupPassword } from "./backup-key.js";
 import { randomBytes } from "@noble/hashes/utils.js";
+import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { gcm } from "@noble/ciphers/aes.js";
 import { bytesToHex as hex, utf8ToBytes as utf8, decodeRuntime } from "./encoding.js";
-import { AccountTransitionDraft, accountAddress, canonicalAccountJson, decryptAccountBackup,
+import { AccountTransitionDraft, HybridAccountSigner, accountAddress, canonicalAccountJson, decryptAccountBackup,
   parseAccountRecord, parsePolicyVersion, type AccountBackup, type AccountKeyRole,
   type AccountRecord } from "./hybrid.js";
-import type { XianTxPayload } from "./types.js";
+import type { XianAccountNetwork, XianSignedTransaction, XianSigner, XianTxPayload, XianUnsignedTransaction } from "./types.js";
 
+/**
+ * How the keys follow from the seed. 1: for an address that existed before (old accounts,
+ * replaced keys). 2: the address follows from the keys, for one network. 3: the same on every
+ * network; new accounts use this.
+ */
+export type AccountMasterVersion = 1 | 2 | 3;
 export interface AccountMasterBackup {
-  version: 1 | 2;
+  version: AccountMasterVersion;
   kind: "xian-account-master";
   policy_version?: 1 | 2;
   chain_id: string;
@@ -22,21 +30,20 @@ export interface AccountMasterBackup {
   record: AccountRecord;
   master_seed: string;
 }
-const DOMAIN = utf8("XIAN-ACCOUNT-MASTER\0v1");
 const AAD = utf8("XIAN-ACCOUNT-MASTER-BACKUP\0v1");
 const MAX = 100_000;
-function material(chain: string, sender: string, epoch: number | bigint, seed: string, version: 1 | 2) {
+function material(chain: string, sender: string, epoch: number | bigint, seed: string, version: AccountMasterVersion) {
   if (typeof chain !== "string" || !chain.length || Array.from(chain).length > 256 ||
       typeof sender !== "string" || !/^[0-9a-f]{64}$/.test(sender) ||
       (typeof epoch !== "bigint" && (typeof epoch !== "number" || !Number.isSafeInteger(epoch))) ||
       BigInt(epoch) < 0n || BigInt(epoch) >= 1n << 64n) throw new Error("invalid master identity");
-  if (version === 2 && BigInt(epoch) !== 0n) throw new Error("a native account starts at epoch zero");
-  const derivationSender = version === 1 ? sender : "00".repeat(32);
-  const salt = version === 1 ? DOMAIN : utf8("XIAN-ACCOUNT-MASTER\0v2");
+  if (version !== 1 && BigInt(epoch) !== 0n) throw new Error("a native account starts at epoch zero");
+  const salt = utf8(`XIAN-ACCOUNT-MASTER\0v${version}`);
+  const context = { 1: [chain, sender, epoch], 2: [chain, "00".repeat(32), epoch], 3: [epoch] }[version];
   const root = bytes(seed, 32);
   const pair = (role: AccountKeyRole) => {
     const derive = (algorithm: string) => hkdf(sha512, root, salt,
-      utf8(canonicalAccountJson([chain, derivationSender, epoch, role, algorithm])), 32);
+      utf8(canonicalAccountJson([...context, role, algorithm])), 32);
     const ed = derive("ed25519"), pq = derive("ml-dsa-65");
     return { public: { ed25519: hex(ed25519.getPublicKey(ed)), ml_dsa_65: hex(ml_dsa65.keygen(pq).publicKey) },
       secret: { ed25519_seed: hex(ed), ml_dsa_65: hex(pq) } };
@@ -52,9 +59,16 @@ function material(chain: string, sender: string, epoch: number | bigint, seed: s
     return { record, active: backup("active"), recovery: backup("recovery") };
   } finally { root.fill(0); }
 }
+/**
+ * New keys, for a given address or for one of their own. Who recomputes an address of its own from
+ * a bare seed has to say which rule made it: 2 before this release, 3 since. Backups say it themselves.
+ */
 export function createAccountMaster(chain: string, sender?: string, epoch: number | bigint = 0,
-  seed = hex(randomBytes(32)), policyVersion?: 1 | 2): AccountMasterBackup {
-  const version = sender === undefined ? 2 : 1;
+  seed?: string, policyVersion?: 1 | 2, nativeVersion?: 2 | 3): AccountMasterBackup {
+  if (sender === undefined && seed !== undefined && nativeVersion === undefined)
+    throw new Error("a seed without an address needs the version of its master");
+  const version = sender === undefined ? nativeVersion ?? 3 : 1;
+  seed ??= hex(randomBytes(32));
   const { active, record } = material(chain, sender ?? "00".repeat(32), epoch, seed, version);
   return { version, kind: "xian-account-master", chain_id: chain, sender: active.sender, record, master_seed: seed,
     ...(policyVersion !== undefined ? {policy_version: parsePolicyVersion(policyVersion)} : {}) };
@@ -62,12 +76,12 @@ export function createAccountMaster(chain: string, sender?: string, epoch: numbe
 export function parseAccountMaster(value: unknown): AccountMasterBackup {
   exact(value, ["version", "kind", "chain_id", "sender", "record", "master_seed",
     ...(value && typeof value === "object" && Object.hasOwn(value, "policy_version") ? ["policy_version"] : [])]);
-  if ((value.version !== 1 && value.version !== 2) || value.kind !== "xian-account-master") throw new Error("unsupported master backup");
-  const record = parseAccountRecord(value.record);
-  const derived = material(value.chain_id as string, value.sender as string, record.epoch, value.master_seed as string, value.version);
+  if (!([1, 2, 3] as unknown[]).includes(value.version) || value.kind !== "xian-account-master") throw new Error("unsupported master backup");
+  const version = value.version as AccountMasterVersion, record = parseAccountRecord(value.record);
+  const derived = material(value.chain_id as string, value.sender as string, record.epoch, value.master_seed as string, version);
   if (canonicalAccountJson(derived.record) !== canonicalAccountJson(record) || derived.active.sender !== value.sender)
     throw new Error("master does not match account keys");
-  return { version: value.version, kind: "xian-account-master", chain_id: value.chain_id as string,
+  return { version, kind: "xian-account-master", chain_id: value.chain_id as string,
     sender: value.sender as string, record, master_seed: value.master_seed as string,
     ...(Object.hasOwn(value, "policy_version") ? {policy_version: parsePolicyVersion(value.policy_version)} : {}) };
 }
@@ -75,7 +89,7 @@ export function accountBackupFromMaster(value: AccountMasterBackup, role: Accoun
   if (role !== "active" && role !== "recovery") throw new Error("invalid account role");
   const master = parseAccountMaster(value);
   return { ...material(master.chain_id, master.sender, master.record.epoch, master.master_seed, master.version)[role],
-    policy_version: master.policy_version ?? master.version };
+    policy_version: master.policy_version ?? (master.version === 1 ? 1 : 2) };
 }
 export async function exportAccountMaster(value: AccountMasterBackup, password: string): Promise<string> {
   requireBackupPassword(password);
@@ -124,10 +138,7 @@ export async function readAccountCredential(text: string, password: string, role
 export class MasterAccountTransitionDraft extends AccountTransitionDraft {
   private readonly master: AccountMasterBackup;
   private verifiedMaster: string | null = null;
-  static create(chain: string, policyVersion: 1 | 2 = 2): MasterAccountTransitionDraft {
-    return new MasterAccountTransitionDraft(chain, undefined, 0, policyVersion);
-  }
-  constructor(chain: string, sender: string | undefined, epoch: number | bigint, policyVersion?: 1 | 2) {
+  constructor(chain: string, sender: string, epoch: number | bigint, policyVersion?: 1 | 2) {
     const master = createAccountMaster(chain, sender, epoch, undefined, policyVersion);
     super(chain, master.sender, epoch, { active: accountBackupFromMaster(master, "active"),
       recovery: accountBackupFromMaster(master, "recovery") });
@@ -148,5 +159,64 @@ export class MasterAccountTransitionDraft extends AccountTransitionDraft {
   override sign(payload: XianTxPayload, authority?: string | AccountBackup) {
     if (!this.ready) throw new Error("reopen and verify the new master backup first");
     return super.sign(payload, authority);
+  }
+}
+
+const MAX_ACCOUNT = 2 ** 31 - 1;
+/** The master seed of one account of a recovery phrase. `bip39` is the 64-byte seed of the phrase, without a passphrase. */
+export function phraseMasterSeed(bip39: Uint8Array, index: number): string {
+  if (!(bip39 instanceof Uint8Array) || bip39.length !== 64) throw new Error("expected the 64 bytes of a BIP39 seed");
+  if (!Number.isInteger(index) || index < 0 || index > MAX_ACCOUNT) throw new Error(`the account number must be between 0 and ${MAX_ACCOUNT}`);
+  return hex(hkdf(sha512, bip39, utf8("XIAN-ACCOUNT-MASTER-MNEMONIC\0v1"), utf8(canonicalAccountJson([index])), 32));
+}
+
+/**
+ * An account that exists as soon as its keys do: free, offline, and with the same address on
+ * every strict network. It can receive at once and simply send. Its first transactions carry
+ * its public keys, which the network then keeps; the signer finds out by itself which form is due.
+ */
+export class XianAccount implements XianSigner {
+  readonly address: string;
+  /** The public keys, as the network stores them. */
+  readonly record: AccountRecord;
+  private readonly active: AccountBackup;
+  private readonly signers = new Map<string, HybridAccountSigner>();
+
+  /** `masterSeed`: 32 bytes as hex. It is all there is to know about the account, so keep it secret. */
+  constructor(readonly masterSeed: string) {
+    // The keys don't depend on the network, so the name stands for any of them.
+    this.active = { ...material("any", "00".repeat(32), 0, masterSeed, 3).active, policy_version: 2 };
+    this.address = this.active.sender;
+    this.record = this.active.record;
+  }
+  /** Account number `index` of a recovery phrase of 12 to 24 words. */
+  static fromPhrase(phrase: string, index = 0): XianAccount {
+    const words = phrase.trim().toLowerCase().split(/\s+/).join(" ");
+    if (!validateMnemonic(words, wordlist)) throw new Error("This is not a recovery phrase. Check its words and their order.");
+    return new XianAccount(phraseMasterSeed(mnemonicToSeedSync(words), index));
+  }
+  /** An account without a phrase. Keep its master seed, or a file made from `master`. */
+  static generate(): XianAccount {
+    return new XianAccount(hex(randomBytes(32)));
+  }
+  getAddress(): string { return this.address; }
+  /** The master backup for one network, for a file or as the authority to replace the keys. */
+  master(chainId: string): AccountMasterBackup {
+    return createAccountMaster(chainId, undefined, 0, this.masterSeed, 2, 3);
+  }
+  /** The signer of this account on one network, also for permits and approvals. */
+  onChain(chainId: string): HybridAccountSigner {
+    const signer = this.signers.get(chainId) ?? new HybridAccountSigner({ ...this.active, chain_id: chainId });
+    this.signers.set(chainId, signer);
+    return signer;
+  }
+  async forNetwork(chainId: string, network: XianAccountNetwork): Promise<HybridAccountSigner> {
+    return this.onChain(chainId).forNetwork(chainId, network);
+  }
+  signTransaction(tx: XianUnsignedTransaction): XianSignedTransaction {
+    return this.onChain(tx.payload.chain_id).signTransaction(tx);
+  }
+  signMessage(): never {
+    throw new Error("this kind of account can't sign messages");
   }
 }
