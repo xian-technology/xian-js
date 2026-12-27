@@ -156,6 +156,45 @@ export async function signMessage(
   return (await requireWallet(options)).signMessage(message);
 }
 
+const REFUSALS: readonly [RegExp, string][] = [
+  [/user rejected the request/, "You declined this in your wallet."],
+  [/approval dismissed/, "The wallet window was closed before you answered."],
+  [/wallet is locked/, "Your wallet is locked. Unlock it and try again."],
+  [/already pending/, "Your wallet is still waiting for an answer. Look for its open window."],
+  [/changed after this request was reviewed/, "The account or network in your wallet changed in the meantime. Try again."],
+  [/cannot cover the chi_supplied fee/, "The account has too little XIAN to pay the transaction fee."]
+];
+/** Provider codes a wallet answers with before it signs anything. */
+const REFUSAL_CODES: readonly unknown[] = [4001, 4100, 4200, 4901];
+/** The same without a code, which WalletConnect does not carry over from a phone. */
+const REFUSED_BEFORE_SIGNING =
+  /^(connect a wallet first|this transaction would fail|walletconnect cannot carry this call|wallet account does not match)/i;
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Why the wallet did not do it, in plain words where the wallet speaks in its own. */
+export function walletFailure(error: unknown): Error {
+  const message = messageOf(error);
+  return new Error(REFUSALS.find(([pattern]) => pattern.test(message))?.[1] ?? message);
+}
+
+/** Nobody knows yet whether the transaction ran. Never call it failed: sent again, it could run twice. */
+export class UnconfirmedError extends Error {
+  override name = "UnconfirmedError";
+}
+
+/** What an error of a wallet that was asked to send means: a refusal, or no clear answer. */
+export function sendingFailure(error: unknown): Error {
+  const message = messageOf(error);
+  const refused = REFUSAL_CODES.includes(Object(error).code)
+    || REFUSED_BEFORE_SIGNING.test(message)
+    || REFUSALS.some(([pattern]) => pattern.test(message));
+  return refused
+    ? walletFailure(error)
+    : new UnconfirmedError(`The transaction may have been sent. Check before you send it again. The wallet reported: ${message}`);
+}
+
+/** Send a call through the site's wallet. Rejects with UnconfirmedError when the wallet gave no clear answer. */
 export async function sendCall(
   intent: CallIntent,
   options?: SendCallOptions
@@ -166,7 +205,7 @@ export async function sendCall(
     waitForTx: options?.waitForTx ?? true,
     timeoutMs: options?.timeoutMs ?? 30_000,
     pollIntervalMs: options?.pollIntervalMs
-  });
+  }).catch((error: unknown) => { throw sendingFailure(error); });
 }
 
 /**
@@ -201,7 +240,15 @@ export function sendCallFailureMessage(result: SendCallResult): string | null {
   return incompleteCallMessage(result);
 }
 
+function isUnconfirmed(result: SendCallResult): boolean {
+  const refused = result.submitted === false || result.admission === "rejected";
+  return !refused && !(result.finalized && result.receipt);
+}
+
 export function assertSendCallSucceeded(result: SendCallResult): void {
+  if (isUnconfirmed(result)) {
+    throw new UnconfirmedError("It was sent, but no block has confirmed it yet. Check before you send it again.");
+  }
   const message = sendCallFailureMessage(result);
   if (message) {
     throw new Error(message);

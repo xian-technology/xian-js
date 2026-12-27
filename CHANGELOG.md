@@ -26,6 +26,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   message for pasted ones.
 - `selectBestXianDexV2ExactInRoute` takes `feeOnTransferTokens` and chooses no route
   through them. The router refuses such routes, even if they pay the most.
+- `@xian-tech/web-kit` tells a transaction that failed from one that nobody knows
+  about: `UnconfirmedError` when the wallet gave no clear answer or no block has
+  the transaction yet. Refusals of the wallet come in plain words.
 
 ### Changed
 

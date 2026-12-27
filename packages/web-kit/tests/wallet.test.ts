@@ -7,6 +7,7 @@ import {
   OUT_OF_CHI_MESSAGE,
   sendCall,
   sendCallFailureMessage,
+  UnconfirmedError,
   txFailureText,
   type SendCallResult
 } from "../src/index";
@@ -153,6 +154,54 @@ describe("@xian-tech/web-kit wallet helpers", () => {
     ];
     for (const [result, message] of cases) {
       expect(sendCallFailureMessage(result)).toBe(message);
+    }
+  });
+
+  function walletThatFailsWith(message: string, code?: number) {
+    const request = vi.fn(async () => { throw Object.assign(new Error(message), { code }); });
+    return createRegisteredTarget({ request, on: vi.fn(), removeListener: vi.fn() });
+  }
+  const send = (target: FakeTarget) => sendCall({ contract: "currency", function: "transfer", kwargs: {} }, { target });
+
+  it.each([
+    ["Failed to fetch", undefined],
+    ["WalletConnect session is disconnected", 4900],
+    ["Internal error", -32000]
+  ])("does not call a transaction failed when the wallet gave no clear answer: %s", async (message, code) => {
+    const sent = send(walletThatFailsWith(message, code));
+    await expect(sent).rejects.toBeInstanceOf(UnconfirmedError);
+    await expect(sent).rejects.toThrow(`may have been sent. Check before you send it again. The wallet reported: ${message}`);
+  });
+
+  it.each([
+    ["user rejected the request", 4001, "You declined this in your wallet."],
+    ["user rejected the request", undefined, "You declined this in your wallet."],
+    ["approval dismissed", undefined, "The wallet window was closed before you answered."],
+    ["wallet is locked", 4100, "Your wallet is locked. Unlock it and try again."],
+    ["This transaction would fail: Too late.", undefined, "This transaction would fail: Too late."],
+    ["WalletConnect cannot carry this call unchanged", undefined, "WalletConnect cannot carry this call unchanged"],
+    ["Wallet account does not match the expected sender.", -32000, "Wallet account does not match the expected sender."],
+    ["Connect a wallet first.", 4900, "Connect a wallet first."],
+    ["site is not connected to this wallet", 4100, "site is not connected to this wallet"],
+    ["provider is connected to a different chain", 4901, "provider is connected to a different chain"]
+  ])("knows that nothing was sent: %s (%s)", async (message, code, shown) => {
+    const failure = await send(walletThatFailsWith(message, code)).catch((error: unknown) => error);
+    expect(failure).not.toBeInstanceOf(UnconfirmedError);
+    expect(failure).toHaveProperty("message", shown);
+  });
+
+  it("tells a transaction that no block has yet from one that failed", () => {
+    const sent = { submitted: true, admission: "accepted", finalized: false } as const;
+    expect(() => assertSendCallSucceeded(sent)).toThrow(UnconfirmedError);
+    expect(() => assertSendCallSucceeded(sent)).toThrow("It was sent, but no block has confirmed it yet. Check before you send it again.");
+    expect(() => assertSendCallSucceeded({ ...sent, admission: "unknown", message: "answer lost" })).toThrow(UnconfirmedError);
+    for (const known of [
+      { ...sent, admission: "rejected" },
+      { ...sent, submitted: false, admission: "unknown" },
+      { ...sent, finalized: true, receipt: { success: false } }
+    ] as const) {
+      expect(() => assertSendCallSucceeded(known)).toThrow();
+      expect(() => assertSendCallSucceeded(known)).not.toThrow(UnconfirmedError);
     }
   });
 
