@@ -1,4 +1,4 @@
-export { CHI_ESTIMATE_MARGIN, CLAIM_UNBOND_CHI_MARGIN, DAO_CHI_MARGIN, MAX_TX_CHI, VALIDATOR_VOTE_CHI_MARGIN, WITHDRAWAL_CHI_MARGIN, chiEstimateMargin, chiToSupply } from "./chi.js";
+export { CANCEL_PAYOUT_CHI_MARGIN, CHI_ESTIMATE_MARGIN, CLAIM_UNBOND_CHI_MARGIN, DAO_CHI_MARGIN, MAX_TX_CHI, VALIDATOR_VOTE_CHI_MARGIN, WITHDRAWAL_CHI_MARGIN, chiEstimateMargin, chiToSupply } from "./chi.js";
 export { normalizeXianRecipient } from "./recipient.js";
 export {
   NAME_REGISTRY,

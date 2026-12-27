@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  CANCEL_PAYOUT_CHI_MARGIN,
   CHI_ESTIMATE_MARGIN,
   CLAIM_UNBOND_CHI_MARGIN,
   DAO_CHI_MARGIN,
@@ -85,6 +86,12 @@ describe("chiToSupply", () => {
       expect(chiEstimateMargin(call)).toBe(CHI_ESTIMATE_MARGIN);
       expect(chiToSupply(255, undefined, call)).toBe(257);
     });
+
+  it("covers the cancellation that stops a treasury payout", () => {
+    expect(CANCEL_PAYOUT_CHI_MARGIN).toBe(40);
+    expect(chiToSupply(250, undefined, { contract: "dao", function: "cancel_payout" })).toBe(290);
+    expect(chiToSupply(571, undefined, { contract: "dao", function: "pay" })).toBe(573);
+  });
 
   it.each(["validators", "governance"])("covers the vote that decides in %s", (contract) => {
     expect(VALIDATOR_VOTE_CHI_MARGIN).toBe(1_900);

@@ -6,6 +6,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Fixed
+
+- `cancel_payout` of `dao` gets 40 chi more than its simulation
+  (`CANCEL_PAYOUT_CHI_MARGIN`). When two validators cancelled a treasury payout at
+  the same moment, the second call ran out of chi and the payout kept waiting.
+
 ## 0.7.0 - 2026-12-25
 
 ### Breaking

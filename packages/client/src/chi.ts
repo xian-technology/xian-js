@@ -39,13 +39,21 @@ export const DAO_CHI_MARGIN = 250;
  */
 export const VALIDATOR_VOTE_CHI_MARGIN = 1_900;
 
+/**
+ * Chi added for a cancelled treasury payout. Measured on 27 December 2026: the
+ * cancellation that stops the payout needs up to 29 chi more than one before it, and
+ * two validators often cancel at the same moment.
+ */
+export const CANCEL_PAYOUT_CHI_MARGIN = 40;
+
 const CALL_MARGINS = new Map([
   ["validators.undelegate", WITHDRAWAL_CHI_MARGIN],
   ["validators.unbond_self", WITHDRAWAL_CHI_MARGIN],
   ["validators.claim_unbond", CLAIM_UNBOND_CHI_MARGIN],
   ["con_dao_power.unlock", DAO_CHI_MARGIN],
   ["validators.vote", VALIDATOR_VOTE_CHI_MARGIN],
-  ["governance.vote", VALIDATOR_VOTE_CHI_MARGIN]
+  ["governance.vote", VALIDATOR_VOTE_CHI_MARGIN],
+  ["dao.cancel_payout", CANCEL_PAYOUT_CHI_MARGIN]
 ]);
 /** Every DAO is a contract of its own, so these are known by their function. */
 const DAO_CALL = /^con_\w+\.(propose|vote)$/;
