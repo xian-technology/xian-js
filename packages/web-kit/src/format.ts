@@ -19,6 +19,15 @@ export function toNumber(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * A name that anybody can choose, for display: without characters that hide or
+ * reorder text, which make one name look like another, and never too long.
+ */
+export function displayName(value: string, maxLength = 40): string {
+  const letters = [...value.replace(/\s+/gu, " ").replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, "").trim()];
+  return letters.length > maxLength ? `${letters.slice(0, maxLength - 1).join("")}…` : letters.join("");
+}
+
 export function shortAddress(
   value: string | null | undefined,
   head = 6,

@@ -27,7 +27,8 @@ the same wallet/RPC plumbing. An app brings its own client, usually the
   RPC-endpoint stores (`createXianRpcStore`).
 - `src/toast-react.tsx`: toast provider and helpers.
 - `src/format.ts`: address, number, date, and clipboard utilities
-  (`shortAddress`, …).
+  (`shortAddress`, …). Pass every name a stranger can choose, such as a token
+  symbol, through `displayName`.
 
 ## WalletConnect
 

@@ -29,6 +29,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 - `@xian-tech/web-kit` tells a transaction that failed from one that nobody knows
   about: `UnconfirmedError` when the wallet gave no clear answer or no block has
   the transaction yet. Refusals of the wallet come in plain words.
+- `displayName` in `@xian-tech/web-kit` shows a name that anybody can choose
+  without hidden characters and never too long.
 
 ### Changed
 
