@@ -24,6 +24,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 - `typeCommasAsPoints` turns a comma typed into a decimal field of a page into a
   point. Many phone keyboards for numbers have only a comma. `NO_COMMAS` is the
   message for pasted ones.
+- `selectBestXianDexV2ExactInRoute` takes `feeOnTransferTokens` and chooses no route
+  through them. The router refuses such routes, even if they pay the most.
 
 ### Changed
 

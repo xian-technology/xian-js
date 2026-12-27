@@ -76,6 +76,8 @@ export interface XianDexV2QuoteRequest {
   amountIn: string;
   feeBps?: number;
   maxHops?: number;
+  /** The router refuses these between two swaps, so no route passes through them. */
+  feeOnTransferTokens?: Iterable<string>;
 }
 
 export interface XianDexV2ExactInQuoteHop {
@@ -107,8 +109,11 @@ export function enumerateXianDexV2ExactInRoutes(
   const fee = request.feeBps ?? DEFAULT_XIAN_DEX_V1_TRADE_FEE_BPS;
   if (fee !== 0 && fee !== DEFAULT_XIAN_DEX_V1_TRADE_FEE_BPS)
     throw new RangeError("unsupported router fee");
+  const barred = new Set(request.feeOnTransferTokens);
+  barred.delete(request.fromToken);
+  barred.delete(request.toToken);
   const candidates = enumeratePoolPaths(
-    request.pairs,
+    request.pairs.filter((pair) => !barred.has(pair.token0) && !barred.has(pair.token1)),
     {
       poolId: (pair) => pair.id,
       tokens: (pair) => [pair.token0, pair.token1],

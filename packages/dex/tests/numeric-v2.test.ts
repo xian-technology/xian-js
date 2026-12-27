@@ -29,6 +29,21 @@ describe("v2 exact-input routing", () => {
       precision1: 1,
     },
   ];
+  it("never routes through a token that takes a fee on transfers", () => {
+    const direct = { id: 3, token0: "a", token1: "c", reserve0: "3", reserve1: "6" };
+    const best = (fees: string[], fromToken = "a", toToken = "c") =>
+      selectBestXianDexV2ExactInRoute({
+        pairs: [...pairs, direct],
+        fromToken,
+        toToken,
+        amountIn: "1",
+        feeOnTransferTokens: fees,
+      })?.path;
+    expect(best([])).toEqual([1, 2]);
+    expect(best(["b"])).toEqual([3]);
+    expect(best(["a", "c"])).toEqual([1, 2]);
+    expect(best(["b"], "a", "b")).toEqual([1]);
+  });
   it("uses a pair only for a plain one-hop swap on the canonical router", () => {
     const quote = selectBestXianDexV2ExactInRoute({
       pairs,
