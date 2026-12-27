@@ -46,6 +46,24 @@ export {
   type StakingValidatorState
 } from "./staking.js";
 export { costWarning, daysText, readStakeAmount, stakeAmountText, stakeFacts, stakingRefusal, takeOutFacts, validatorStatus } from "./staking-words.js";
+export {
+  STAKING_TEXT,
+  chooseStakeAmount,
+  isStakeAllowed,
+  leavingText,
+  requireStakingRoom,
+  roomToStake,
+  stakeDateText,
+  stakePositionWith,
+  stakingActionCall,
+  stakingReview,
+  validatorName,
+  type StakeAmountAction,
+  type StakingAction,
+  type StakingFunds,
+  type StakingReview,
+  type StakingReviewRow
+} from "./staking-steps.js";
 export { compileContractArtifacts } from "./compiler.js";
 export { XianClient, ContractClient, TokenClient, MAX_RESPONSE_BYTES } from "./client.js";
 export {

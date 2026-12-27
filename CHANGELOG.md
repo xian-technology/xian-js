@@ -19,8 +19,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 - `stakingOverview` reads the staking of an account for a wallet: the validators to choose
   from, what each stake is worth now, open rewards, and what is on its way out.
   `stakingCalls` has the transactions, `stakingRoom` keeps the fees for taking out again,
-  `stakeToFetch` finds what is free, and `stakeFacts`, `takeOutFacts`, `validatorStatus` and
-  `stakingRefusal` say it in words.
+  `stakeToFetch` finds what is free, `chooseStakeAmount` checks a typed amount,
+  `stakingReview` says before signing what a step does and costs, and `validatorStatus`,
+  `leavingText` and `stakingRefusal` say the rest in words.
 - `describeTreasuryPayout` reads amount, token and recipient for `dao.pay` and
   `dao.cancel_payout`, whose arguments only carry a number.
 

@@ -16,6 +16,7 @@ Tests of the public behavior of `@xian-tech/client`.
 - `matrict-*.test.ts` — private payments
 - `names.test.ts`, `owned-names.test.ts` — names
 - `staking.test.ts` — staking with validators
+- `staking-steps.test.ts` — the steps of staking that every wallet shows
 - `fixtures/` — test vectors
 
 ## Next
