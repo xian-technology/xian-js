@@ -40,12 +40,17 @@ function deferred() {
 }
 
 describe("shared automatic nonce lifecycle", () => {
-  it("advances a nonce after admission without fetching the network again", async () => {
+  it("advances a nonce after admission, also while the network does not show it yet", async () => {
     const reservations = manager();
-    const network = vi.fn(async () => 7);
-    expect((await send(reservations, network)).nonce).toBe(7);
-    expect((await send(reservations, network)).nonce).toBe(8);
-    expect(network).toHaveBeenCalledTimes(1);
+    expect((await send(reservations)).nonce).toBe(7);
+    expect((await send(reservations)).nonce).toBe(8);
+  });
+
+  it("goes on behind what another wallet with the same account has sent", async () => {
+    const reservations = manager();
+    await send(reservations);
+    expect((await send(reservations, async () => 12)).nonce).toBe(12);
+    expect((await send(reservations, async () => 12)).nonce).toBe(13);
   });
 
   it.each([

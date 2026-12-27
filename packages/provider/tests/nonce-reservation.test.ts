@@ -212,7 +212,7 @@ describe("InMemoryXianProvider automatic nonce reservations", () => {
     await sends;
 
     expect(observed).toEqual([7, 8]);
-    expect(networkReads).toBe(1);
+    expect(networkReads).toBe(2);
   });
 
   it("reuses a nonce after explicit CheckTx rejection", async () => {

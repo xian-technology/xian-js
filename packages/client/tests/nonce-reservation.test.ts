@@ -202,7 +202,7 @@ describe("XianClient automatic nonce reservations", () => {
     await sends;
 
     expect(observed).toEqual([7, 8]);
-    expect(nonceReads).toBe(1);
+    expect(nonceReads).toBe(2);
   });
 
   it("reuses a nonce after explicit CheckTx rejection", async () => {

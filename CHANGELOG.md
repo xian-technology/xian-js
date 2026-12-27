@@ -95,6 +95,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Every automatic nonce is at least the one the node names. A send failed once with "nonce
+  was already used" after another wallet with the same account had sent something.
 - Sending the same signed transaction again after it ran returns its receipt. It
   was reported as rejected, although the payment had gone through.
 - When the answer to a broadcast is lost, `waitForTx` still finds the receipt, and

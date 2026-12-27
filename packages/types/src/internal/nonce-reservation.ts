@@ -31,7 +31,6 @@ interface NonceState {
   tail: Promise<void>;
   sendTail: Promise<void>;
   next?: bigint;
-  refreshRequired?: boolean;
   quarantined?: bigint;
 }
 
@@ -86,7 +85,6 @@ export class NonceReservationManager {
     await this.withState(scope, (state) => {
       state.next = undefined;
       state.quarantined = undefined;
-      state.refreshRequired = false;
     });
   }
 
@@ -102,8 +100,6 @@ export class NonceReservationManager {
         if (state.next !== undefined) {
           state.next = toBigInt(reservation.nonce, this.errors);
         }
-        // Why it failed may be that this nonce is used by now.
-        state.refreshRequired = true;
       });
       throw error;
     }
@@ -119,7 +115,6 @@ export class NonceReservationManager {
         if (state.next !== undefined) {
           state.next = toBigInt(reservation.nonce, this.errors);
         }
-        state.refreshRequired = true;
       });
     } else if (submission.admission === "unknown") {
       await this.quarantine(reservation);
@@ -147,23 +142,16 @@ export class NonceReservationManager {
     readNetworkNonce: () => Promise<XianNumber>
   ): Promise<NonceReservation> {
     return this.withState(scope, async (state) => {
-      if (state.quarantined !== undefined) {
-        const networkNonce = toBigInt(await readNetworkNonce(), this.errors);
-        if (networkNonce <= state.quarantined) {
-          throw this.errors.unresolved({
-            ...scope,
-            nonce: toXianNumber(state.quarantined)
-          });
-        }
-        state.quarantined = undefined;
-        state.next = networkNonce;
-      } else if (state.next === undefined || state.refreshRequired) {
-        const networkNonce = toBigInt(await readNetworkNonce(), this.errors);
-        if (state.next === undefined || networkNonce > state.next) {
-          state.next = networkNonce;
-        }
+      // Another wallet with the same account may have sent something since the last one here.
+      const networkNonce = toBigInt(await readNetworkNonce(), this.errors);
+      if (state.quarantined !== undefined && networkNonce <= state.quarantined) {
+        throw this.errors.unresolved({
+          ...scope,
+          nonce: toXianNumber(state.quarantined)
+        });
       }
-      state.refreshRequired = false;
+      state.quarantined = undefined;
+      if (state.next === undefined || networkNonce > state.next) state.next = networkNonce;
 
       const nonce = state.next;
       state.next = nonce + 1n;

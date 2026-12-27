@@ -521,7 +521,7 @@ export class InMemoryXianProvider implements XianProvider {
     const { expectedSender } = transactionIntent;
     assertExpectedSender(expectedSender, sender);
     const scope = { chainId, sender };
-    let preparedTx: XianUnsignedTransaction | undefined;
+    let preparedTx!: XianUnsignedTransaction;
     return this.nonceReservations.send(scope, {
       readNetworkNonce: async () => {
         preparedTx = await this.prepareTransaction(transactionIntent, {
@@ -531,11 +531,8 @@ export class InMemoryXianProvider implements XianProvider {
         return preparedTx.payload.nonce;
       },
       prepare: async (reservation) => {
-        preparedTx ??= await this.prepareTransaction(transactionIntent, {
-          chainId,
-          sender,
-          nonce: reservation.nonce
-        });
+        // The network may not count the last transactions yet: the reserved nonce is the one to use.
+        preparedTx = { ...preparedTx, payload: { ...preparedTx.payload, nonce: reservation.nonce } };
         if (expectedSender !== undefined) {
           assertExpectedSender(expectedSender, await this.getAddress());
         }
