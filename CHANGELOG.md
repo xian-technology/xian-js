@@ -28,6 +28,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   once, it can receive, and it simply sends. The first transaction carries the public keys;
   the client finds out by itself when that is due.
 - `accountToShow` tells a wallet which address of a phrase is of use on a network.
+- The accounts of a whole wallet, for wallets: `askNetwork` finds out which addresses are of use
+  on a network, `withNetworkFacts` keeps it for good, and `withShownAddress` and `shownAccounts`
+  say which address to use and to list. A node that lies later changes nothing.
 - `AccountError` says in plain words why an account can't sign: its keys were replaced, the
   network has no such accounts, or a permit needs a first transaction.
 - Sites can connect a wallet on another device: `enableWalletConnect()` in

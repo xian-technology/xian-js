@@ -115,6 +115,10 @@ Several transactions sent before the first is in a block work too.
   accepts later, as long as they were never replaced.
 - `accountToShow(client, oldAddress, newAddress)` tells a wallet which address of a phrase
   is of use on a network, and `ACCOUNT_TEXT` has the words.
+- A wallet with several accounts and networks keeps a `WalletAccounts` record. `nextAccount`
+  adds an account. `askNetwork` and `withNetworkFacts` learn which addresses work on a network,
+  and `shownAccounts` and `withShownAddress` say which ones to list and to use. No address is
+  shown before the first answer, and none that nobody could use there.
 - An `AccountError` says in plain words why an account can't sign. Its `code` is
   `keys_replaced` (the phrase alone no longer opens the account), `not_here` (the network has
   no such accounts) or `first_transaction_needed` (a contract can check a permit only after

@@ -434,7 +434,7 @@ export class AccountVault {
   async assertLegacyMessageSigning(sender: string): Promise<void> {
     return exclusive(this.store, async () => {
       const chain = await this.client.getChainId();
-      if (await this.record(sender)) throw new Error("protected accounts cannot sign legacy messages");
+      if (await this.record(sender) || (await this.readPolicy())?.version === 2) throw new Error("This account can't sign messages for sites yet. Sending works.");
       await this.assertLegacyAllowed(chain, sender);
     });
   }

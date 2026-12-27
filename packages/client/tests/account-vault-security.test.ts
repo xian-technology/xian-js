@@ -168,7 +168,7 @@ it("allows old networks and refuses legacy signing under strict or malformed pol
   const vault = new AccountVault(h.store, { ...h.client, getState: async (_, variable) =>
     variable === "policy" ? policy : null });
   await expect(vault.sign(tx, legacy)).rejects.toThrow(/required/);
-  await expect(vault.assertLegacyMessageSigning(sender)).rejects.toThrow(/required/);
+  await expect(vault.assertLegacyMessageSigning(sender)).rejects.toThrow(/can't sign messages/);
   policy = { version: 2, transition_chi: 1000, enrollment_open: true };
   await expect(vault.sign(tx, legacy)).rejects.toThrow();
   expect(sign).not.toHaveBeenCalled();

@@ -68,17 +68,27 @@ export interface StoredWalletAccount {
   name: string;
   publicKey: string;
   encryptedPrivateKey: string;
+  /** The same account on strict networks: its number in the phrase. Null for a key without a phrase, absent until it was derived. */
+  newAccount?: { number: number; address: string; encryptedSeed: string } | null;
+}
+
+/** An index and a name that no other account has, `wanted` if it is free. */
+export function freePlace(accounts: StoredWalletAccount[], wanted?: number): { index: number; name: string } {
+  const free = accounts.every(({ index }) => index !== wanted);
+  let number = accounts.length + 1;
+  while (accounts.some(({ name }) => name === `Account ${number}`)) number++;
+  return {
+    index: free && wanted !== undefined ? wanted : Math.max(-1, ...accounts.map(({ index }) => index)) + 1,
+    name: `Account ${number}`
+  };
 }
 
 /** Adds an account that a network lists to those of a wallet, unless it is there. */
 export function withOldAccount(accounts: StoredWalletAccount[], found: OldAccount & { encryptedPrivateKey: string }): StoredWalletAccount[] {
   if (accounts.some(({ publicKey }) => publicKey === found.address)) return accounts;
-  const free = (index: number) => accounts.every((account) => account.index !== index);
   // Today's derivation keeps its number, so that "Add account" never makes the same one again.
-  const index = found.current && free(found.account) ? found.account : Math.max(...accounts.map((account) => account.index)) + 1;
-  let number = accounts.length + 1;
-  while (accounts.some(({ name }) => name === `Account ${number}`)) number++;
-  return [...accounts, { index, publicKey: found.address, encryptedPrivateKey: found.encryptedPrivateKey, name: `Account ${number}` }];
+  const place = freePlace(accounts, found.current ? found.account : undefined);
+  return [...accounts, { ...place, publicKey: found.address, encryptedPrivateKey: found.encryptedPrivateKey }];
 }
 
 /** Whether the network lists this address of an old network for new keys. */

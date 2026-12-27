@@ -135,10 +135,28 @@ export {
 } from "./account-upgrade.js";
 export { ACCOUNT_TEXT, accountToShow, type ShownAccount } from "./account-choice.js";
 export {
+  accountWith,
+  askNetwork,
+  missingAddressText,
+  privateKeyAccount,
+  newAccountOf,
+  nextAccount,
+  parseKnownChains,
+  parseLastChains,
+  shownAccounts,
+  withNetworkFacts,
+  withShownAddress,
+  withUsableAddress,
+  type KnownChain,
+  type NetworkFacts,
+  type ShownWalletAccount,
+  type WalletAccounts
+} from "./wallet-accounts.js";
+export {
+  freePlace,
   listedAccounts,
   oldPhraseKeys,
   oldPrivateKey,
-  withOldAccount,
   type OldAccount,
   type OldAccountClient,
   type StoredWalletAccount

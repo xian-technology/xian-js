@@ -15,7 +15,9 @@ export const ACCOUNT_TEXT = {
   /** Before the wallet ever reached the network. */
   waiting: "Your address appears here as soon as the wallet has reached the network once.",
   /** For the kind `none`. */
-  none: "This key has no XIAN on this network, and its address can't be used here. Add a new account: it is free and ready at once."
+  none: "This key has no XIAN on this network, and its address can't be used here. Add a new account: it is free and ready at once.",
+  /** A node says something else about the accounts of a network than was learned before. */
+  contradiction: "The node of this network gives odd answers about accounts. Your address stays as it was. Use another node before you send."
 };
 
 /**
