@@ -22,7 +22,7 @@ import {
 import { chiToSupply, requireSafeSimulation } from "./chi.js";
 import { isValidEd25519Signature } from "./ed25519.js";
 import {
-  AbciError, RpcError, SimulationError, TransactionError, TransportError, TxNotFoundError, TxTimeoutError, XianClientError
+  AbciError, RpcError, SimulationError, TokenNotFoundError, TransactionError, TransportError, TxNotFoundError, TxTimeoutError, XianClientError
 } from "./errors.js";
 import { NonceReservationManager } from "./nonce-reservation.js";
 import { WatchApi } from "./watch.js";
@@ -643,6 +643,11 @@ export class XianClient {
     return this.abciValue(`/get/${key}`);
   }
 
+  /**
+   * The balance of a token; an account without an entry has zero. Throws
+   * `TokenNotFoundError` when the contract does not exist or keeps no balances,
+   * and the error of the failed read when the balance is unknown.
+   */
   async getBalance(address: string, options?: { contract?: string }): Promise<unknown> {
     const contract = options?.contract ?? "currency";
     // A simulated sender sees its native balance after the fee reservation.
@@ -657,9 +662,26 @@ export class XianClient {
         function: "balance_of",
         kwargs: { address }
       });
+      if (balance == null) return 0;
       return this.vmProfile === "xian_vm_v2" ? balance : normalizeMaybeNumber(balance);
-    } catch {
-      return this.getState(contract, "balances", [address]);
+    } catch (cause) {
+      const balance = await this.getState(contract, "balances", [address]);
+      if (balance !== null) return balance;
+      await this.requireStoredBalances(contract, address, cause);
+      return 0;
+    }
+  }
+
+  /**
+   * An absent entry is zero only for a token that has no `balance_of`. With
+   * `balance_of` the failed read (`cause`) is the reason, for example a busy node.
+   */
+  private async requireStoredBalances(contract: string, address: string, cause: unknown): Promise<void> {
+    const methods = await this.getContractMethods(contract);
+    if (methods.some((method) => method.name === "balance_of")) throw cause;
+    const { hashes } = await this.getContractVars(contract);
+    if (!hashes.includes("balances")) {
+      throw new TokenNotFoundError(`'${contract}' has no balance for ${address}. Is it the name of a token?`);
     }
   }
 

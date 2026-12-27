@@ -54,6 +54,7 @@ export {
   ResponseTooLargeError,
   RpcError,
   SimulationError,
+  TokenNotFoundError,
   TransactionError,
   TransportError,
   TxNotFoundError,

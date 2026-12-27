@@ -8,6 +8,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## 0.7.0 - 2026-12-25
 
+### Breaking
+
+- `getBalance` and `token().balanceOf` throw `TokenNotFoundError` for a token that
+  does not exist, as in `xian-tech-py`. They returned `null`, also when the node
+  was only busy; now that throws the error of the failed read. An account without
+  an entry has 0. Show an error as unknown, never as a balance of 0.
+
 ### Added
 
 - Sites can connect a wallet on another device: `enableWalletConnect()` in

@@ -51,6 +51,9 @@ export class SimulationError extends XianClientError {
   }
 }
 
+/** The contract does not exist or keeps no balances. */
+export class TokenNotFoundError extends XianClientError {}
+
 export class TransactionError extends XianClientError {}
 
 export class TxNotFoundError extends TransactionError {}
