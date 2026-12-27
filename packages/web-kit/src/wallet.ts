@@ -14,6 +14,7 @@ import {
   type XianWalletInfo
 } from "@xian-tech/provider";
 
+import type { Toast } from "./toast-react.js";
 import { createWalletConnection, type WalletConnectOptions } from "./walletconnect.js";
 
 export type WalletInfo = XianWalletInfo;
@@ -157,12 +158,13 @@ export async function signMessage(
 }
 
 const REFUSALS: readonly [RegExp, string][] = [
-  [/user rejected the request/, "You declined this in your wallet."],
-  [/approval dismissed/, "The wallet window was closed before you answered."],
-  [/wallet is locked/, "Your wallet is locked. Unlock it and try again."],
-  [/already pending/, "Your wallet is still waiting for an answer. Look for its open window."],
-  [/changed after this request was reviewed/, "The account or network in your wallet changed in the meantime. Try again."],
-  [/cannot cover the chi_supplied fee/, "The account has too little XIAN to pay the transaction fee."]
+  [/user rejected the request/i, "You declined this in your wallet."],
+  [/approval dismissed/i, "The wallet window was closed before you answered."],
+  [/wallet is locked/i, "Your wallet is locked. Unlock it and try again."],
+  [/connected to a different chain/i, "Your wallet is on another network than this site. Switch it there and try again."],
+  [/already pending/i, "Your wallet is still waiting for an answer. Look for its open window."],
+  [/changed after this request was reviewed/i, "The account or network in your wallet changed in the meantime. Try again."],
+  [/cannot cover the chi_supplied fee/i, "The account has too little XIAN to pay the transaction fee."]
 ];
 /** Provider codes a wallet answers with before it signs anything. */
 const REFUSAL_CODES: readonly unknown[] = [4001, 4100, 4200, 4901];
@@ -175,12 +177,19 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 /** Why the wallet did not do it, in plain words where the wallet speaks in its own. */
 export function walletFailure(error: unknown): Error {
   const message = messageOf(error);
-  return new Error(REFUSALS.find(([pattern]) => pattern.test(message))?.[1] ?? message);
+  return new Error(REFUSALS.find(([pattern]) => pattern.test(message))?.[1] ?? message, { cause: error });
 }
 
 /** Nobody knows yet whether the transaction ran. Never call it failed: sent again, it could run twice. */
 export class UnconfirmedError extends Error {
   override name = "UnconfirmedError";
+}
+
+/** The toast for a transaction that did not succeed. */
+export function failureNotice(error: unknown, failed: string): Omit<Toast, "id"> {
+  return error instanceof UnconfirmedError
+    ? { kind: "warning", title: "Not confirmed yet", message: error.message, autoDismissMs: 30_000 }
+    : { kind: "error", title: failed, message: walletFailure(error).message };
 }
 
 /** What an error of a wallet that was asked to send means: a refusal, or no clear answer. */

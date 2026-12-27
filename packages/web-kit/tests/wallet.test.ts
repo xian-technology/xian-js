@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   assertSendCallSucceeded,
   connectWallet,
+  failureNotice,
   getInjectedWallet,
   OUT_OF_CHI_MESSAGE,
   sendCall,
@@ -175,15 +176,18 @@ describe("@xian-tech/web-kit wallet helpers", () => {
 
   it.each([
     ["user rejected the request", 4001, "You declined this in your wallet."],
-    ["user rejected the request", undefined, "You declined this in your wallet."],
+    ["User rejected the request", undefined, "You declined this in your wallet."],
     ["approval dismissed", undefined, "The wallet window was closed before you answered."],
+    ["a connect request from this site is already pending", undefined, "Your wallet is still waiting for an answer. Look for its open window."],
+    ["wallet account or network changed after this request was reviewed", -32000, "The account or network in your wallet changed in the meantime. Try again."],
+    ["Transaction sender's balance cannot cover the chi_supplied fee reservation", undefined, "The account has too little XIAN to pay the transaction fee."],
     ["wallet is locked", 4100, "Your wallet is locked. Unlock it and try again."],
     ["This transaction would fail: Too late.", undefined, "This transaction would fail: Too late."],
     ["WalletConnect cannot carry this call unchanged", undefined, "WalletConnect cannot carry this call unchanged"],
     ["Wallet account does not match the expected sender.", -32000, "Wallet account does not match the expected sender."],
     ["Connect a wallet first.", 4900, "Connect a wallet first."],
     ["site is not connected to this wallet", 4100, "site is not connected to this wallet"],
-    ["provider is connected to a different chain", 4901, "provider is connected to a different chain"]
+    ["provider is connected to a different chain", 4901, "Your wallet is on another network than this site. Switch it there and try again."]
   ])("knows that nothing was sent: %s (%s)", async (message, code, shown) => {
     const failure = await send(walletThatFailsWith(message, code)).catch((error: unknown) => error);
     expect(failure).not.toBeInstanceOf(UnconfirmedError);
@@ -203,6 +207,15 @@ describe("@xian-tech/web-kit wallet helpers", () => {
       expect(() => assertSendCallSucceeded(known)).toThrow();
       expect(() => assertSendCallSucceeded(known)).not.toThrow(UnconfirmedError);
     }
+  });
+
+  it("announces an open outcome as a question and a failure with the title of the site", () => {
+    expect(failureNotice(new UnconfirmedError("It may have been sent."), "Purchase failed")).toEqual({
+      kind: "warning", title: "Not confirmed yet", message: "It may have been sent.", autoDismissMs: 30_000
+    });
+    expect(failureNotice(new Error("user rejected the request"), "Purchase failed")).toEqual({
+      kind: "error", title: "Purchase failed", message: "You declined this in your wallet."
+    });
   });
 
   it("explains an out-of-chi failure as a state change since the estimate", () => {

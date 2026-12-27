@@ -16,7 +16,8 @@ the same wallet/RPC plumbing. An app brings its own client, usually the
   and `assertSendCallSucceeded` turn a failed call into user-facing text.
   `sendCall` and `assertSendCallSucceeded` throw an `UnconfirmedError` when
   nobody knows yet whether the transaction ran: show it as an open question,
-  not as a failure, because sending again could run it twice.
+  not as a failure, because sending again could run it twice. `failureNotice`
+  is the toast for either.
   `txFailureText` explains an `Out of chi.` failure as a chain-state change
   since the estimate (transactions supply their simulated chi plus a small
   margin).
