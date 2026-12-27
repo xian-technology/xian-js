@@ -162,7 +162,7 @@ const REFUSALS: readonly [RegExp, string][] = [
   [/approval dismissed/i, "The wallet window was closed before you answered."],
   [/wallet is locked/i, "Your wallet is locked. Unlock it and try again."],
   [/connected to a different chain/i, "Your wallet is on another network than this site. Switch it there and try again."],
-  [/already pending/i, "Your wallet is still waiting for an answer. Look for its open window."],
+  [/from this site (is|are) already pending/i, "Your wallet is still waiting for an answer. Look for its open window."],
   [/changed after this request was reviewed/i, "The account or network in your wallet changed in the meantime. Try again."],
   [/cannot cover the chi_supplied fee/i, "The account has too little XIAN to pay the transaction fee."]
 ];

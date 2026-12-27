@@ -167,7 +167,8 @@ describe("@xian-tech/web-kit wallet helpers", () => {
   it.each([
     ["Failed to fetch", undefined],
     ["WalletConnect session is disconnected", 4900],
-    ["Internal error", -32000]
+    ["Internal error", -32000],
+    ["a transaction with this sender and nonce is already pending", undefined]
   ])("does not call a transaction failed when the wallet gave no clear answer: %s", async (message, code) => {
     const sent = send(walletThatFailsWith(message, code));
     await expect(sent).rejects.toBeInstanceOf(UnconfirmedError);
@@ -179,6 +180,7 @@ describe("@xian-tech/web-kit wallet helpers", () => {
     ["User rejected the request", undefined, "You declined this in your wallet."],
     ["approval dismissed", undefined, "The wallet window was closed before you answered."],
     ["a connect request from this site is already pending", undefined, "Your wallet is still waiting for an answer. Look for its open window."],
+    ["too many requests from this site are already pending", undefined, "Your wallet is still waiting for an answer. Look for its open window."],
     ["wallet account or network changed after this request was reviewed", -32000, "The account or network in your wallet changed in the meantime. Try again."],
     ["Transaction sender's balance cannot cover the chi_supplied fee reservation", undefined, "The account has too little XIAN to pay the transaction fee."],
     ["wallet is locked", 4100, "Your wallet is locked. Unlock it and try again."],
