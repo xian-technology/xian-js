@@ -144,3 +144,21 @@ for durable replay. The vault reads the committed policy before signing. Supply
 `new HybridAccountSigner(backup, policyVersion)` when offline with an
 unmarked role backup. No signer retries an admission refusal with another
 signature scheme or encoding.
+
+## Accounts from the old network
+
+A strict network can list addresses of an old network, which may register new
+keys once. `AccountUpgradeVault` is an `AccountVault` that guides a wallet through
+it and can stop at any point:
+
+1. `upgradeStatus(address)` tells whether the network lists the address, what the
+   step costs and how far it is. `upgradeNotice(status)` puts it into words.
+2. `prepareUpgrade(address)` creates the new keys, or returns those already saved.
+   Write them to a backup file.
+3. Open that file again and pass the vault it holds to
+   `confirmUpgradeBackup(address, opened)`. Nothing is signed before.
+4. `sendUpgrade(address, oldPrivateKey, cost)` signs and sends once. While the status
+   is `sent`, call `resendUpgrade(address)`: it repeats the same transaction.
+
+`listedAccounts(client, seed)` finds the listed accounts of a recovery phrase in all
+the ways released wallets derived them.
