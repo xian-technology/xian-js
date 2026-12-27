@@ -1,7 +1,7 @@
 import { transactionFailureReason } from "@xian-tech/types";
 
 import { fetchResponse, MAX_RESPONSE_BYTES, readJsonResponse, readRpcErrorAnswer, withRequestDeadline } from "./transport.js";
-import { BROADCAST_ENDPOINTS, duplicateTxMessage, parseBroadcastResponse } from "./broadcast.js";
+import { BROADCAST_ENDPOINTS, duplicateTxMessage, executedSubmission, parseBroadcastResponse } from "./broadcast.js";
 import { BlockReceiptLookup } from "./block-receipt.js";
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
 import { DEFAULT_VM_PROFILE, fixed, fixedValueText, parseInteger, type XianVmProfile } from "./numeric.js";
@@ -21,7 +21,9 @@ import {
 } from "./encoding.js";
 import { chiToSupply, requireSafeSimulation } from "./chi.js";
 import { isValidEd25519Signature } from "./ed25519.js";
-import { AbciError, RpcError, SimulationError, TransactionError, TransportError, TxNotFoundError, TxTimeoutError } from "./errors.js";
+import {
+  AbciError, RpcError, SimulationError, TransactionError, TransportError, TxNotFoundError, TxTimeoutError, XianClientError
+} from "./errors.js";
 import { NonceReservationManager } from "./nonce-reservation.js";
 import { WatchApi } from "./watch.js";
 import type {
@@ -1136,15 +1138,36 @@ export class XianClient {
       throw new TransactionError("mode must be one of: async, checktx, commit");
     }
 
-    const { prepared, binaryBody } = prepareSubmission(tx, this.vmProfile);
+    const submission = prepareSubmission(tx, this.vmProfile);
+    try {
+      return await this.submitPrepared(tx, mode, submission, options);
+    } catch (error) {
+      // The network may have the transaction, whatever failed since the broadcast.
+      if (error instanceof XianClientError) {
+        Object.assign(error, { txHash: submission.prepared.txHash, nonce: tx.payload.nonce });
+      }
+      throw error;
+    }
+  }
+
+  private async submitPrepared(
+    tx: XianSignedTransaction,
+    mode: BroadcastMode,
+    { prepared, binaryBody }: ReturnType<typeof prepareSubmission>,
+    options?: BroadcastTxOptions
+  ): Promise<TransactionSubmission> {
     const { nonce, chi_supplied: chiSupplied } = tx.payload;
-    const endpoint = BROADCAST_ENDPOINTS[mode];
-    const body = binaryBody ?? JSON.stringify({
-      jsonrpc: "2.0", id: 1, method: endpoint, params: { tx: prepared.rpcBase64 }
-    });
-    const url = `${this.rpcUrl}/${binaryBody ? endpoint : ""}`;
-    const data = await this.requestJson("POST", url, { rpcErrorAnswers: true, body });
-    const submission = parseBroadcastResponse(mode, data, { nonce, chiSupplied, txHash: prepared.txHash });
+    const identity = { nonce, chiSupplied, txHash: prepared.txHash };
+    let data: Record<string, unknown>;
+    let submission: TransactionSubmission;
+    try {
+      data = await this.postTransaction(BROADCAST_ENDPOINTS[mode], prepared.rpcBase64, binaryBody);
+      submission = parseBroadcastResponse(mode, data, identity);
+    } catch (error) {
+      if (!(error instanceof TransportError) || !options?.waitForTx) throw error;
+      const receipt = await this.waitForTx(prepared.txHash, options).catch(() => { throw error; });
+      return executedSubmission({ ...identity, mode, response: {} }, receipt);
+    }
     if (submission.submitted) submission.txHash ??= prepared.txHash;
     if (mode === "commit" && submission.finalized) {
       const receipt = this.normalizeTxLookup(data, prepared.rpcBase64);
@@ -1153,9 +1176,25 @@ export class XianClient {
       submission.message = receipt.message;
       return submission;
     }
-    if (!submission.submitted || submission.admission === "rejected") return submission;
+    if (!submission.submitted) return submission;
+    if (submission.admission === "rejected") return this.rejectedOrExecuted(submission, prepared.txHash);
     if (mode === "commit" && duplicateTxMessage(data) === undefined) return submission;
     return this.finalizeBroadcast(submission, options);
+  }
+
+  private postTransaction(
+    endpoint: string, rpcBase64: string, binaryBody?: Uint8Array<ArrayBuffer>
+  ): Promise<Record<string, unknown>> {
+    const body = binaryBody ?? JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: endpoint, params: { tx: rpcBase64 }
+    });
+    return this.requestJson("POST", `${this.rpcUrl}/${binaryBody ? endpoint : ""}`, { rpcErrorAnswers: true, body });
+  }
+
+  /** Bytes that ran before are refused because their own nonce is used. */
+  private async rejectedOrExecuted(rejected: TransactionSubmission, txHash: string): Promise<TransactionSubmission> {
+    const receipt = await this.readTx(txHash).catch(() => undefined);
+    return receipt ? executedSubmission(rejected, receipt) : rejected;
   }
 
   private async finalizeBroadcast(

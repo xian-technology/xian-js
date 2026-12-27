@@ -297,4 +297,57 @@ describe("broadcast response and finality behavior", () => {
       expect(wait).toHaveBeenCalledWith(localHash, options);
     });
   });
+
+  describe("a transaction that the network has although the answer says something else", () => {
+    const nonceUsed = { result: { hash: localHash, code: 1, log: "Transaction nonce is invalid. Must be greater than 7, got 7" } };
+    const committed = { result: { hash: localHash, height: "5", tx_result: { code: 0 } } };
+    const unknownTx = { error: { code: -32603, message: "Internal error", data: `tx (${localHash}) not found` } };
+
+    /** One reply per broadcast; receipt lookups get `receipt`. */
+    function node(broadcast: () => Response, receipt: Record<string, unknown>) {
+      const fetchFn = vi.fn(async (_url: string, init?: RequestInit) =>
+        init?.method === "POST" ? broadcast() : Response.json(receipt));
+      return { client: new XianClient({ rpcUrl: "http://node", fetchFn: fetchFn as typeof fetch }), fetchFn };
+    }
+    const connectionLost = () => { throw new TypeError("socket closed"); };
+
+    it("is not reported as rejected when the same bytes are sent again after it ran", async () => {
+      const { client } = node(() => Response.json(nonceUsed), committed);
+      const submission = await client.broadcastTx(tx);
+      expect(submission).toMatchObject({
+        submitted: true, admission: "unknown", finalized: true, txHash: localHash,
+        receipt: { success: true, txHash: localHash }
+      });
+      expect(submission.message).toBeUndefined();
+    });
+
+    it("keeps the rejection of a transaction that never ran", async () => {
+      const { client } = node(() => Response.json(nonceUsed), unknownTx);
+      await expect(client.broadcastTx(tx)).resolves.toMatchObject({
+        submitted: true, admission: "rejected", finalized: false, message: nonceUsed.result.log
+      });
+    });
+
+    it("is found by its hash when the answer is lost and the caller waits", async () => {
+      const { client } = node(connectionLost, committed);
+      await expect(client.broadcastTx(tx, { waitForTx: true })).resolves.toMatchObject({
+        submitted: true, admission: "unknown", finalized: true, txHash: localHash, nonce: 7, chiSupplied: 100,
+        receipt: { success: true, txHash: localHash }
+      });
+    });
+
+    it("is named by the error when its outcome stays unknown", async () => {
+      const { client } = node(connectionLost, unknownTx);
+      const lost = { name: "TransportError", txHash: localHash, nonce: 7 };
+      await expect(client.broadcastTx(tx)).rejects.toMatchObject(lost);
+      await expect(client.broadcastTx(tx, { waitForTx: true, timeoutMs: 20, pollIntervalMs: 5 }))
+        .rejects.toMatchObject(lost);
+    });
+
+    it("is named by the error when the receipt does not come in time", async () => {
+      const { client } = node(() => Response.json({ result: { hash: localHash, code: 0 } }), unknownTx);
+      await expect(client.broadcastTx(tx, { waitForTx: true, timeoutMs: 20, pollIntervalMs: 5 }))
+        .rejects.toMatchObject({ name: "TxTimeoutError", txHash: localHash, nonce: 7 });
+    });
+  });
 });

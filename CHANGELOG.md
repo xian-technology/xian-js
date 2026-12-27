@@ -42,6 +42,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Sending the same signed transaction again after it ran returns its receipt. It
+  was reported as rejected, although the payment had gone through.
+- When the answer to a broadcast is lost, `waitForTx` still finds the receipt, and
+  every error after a broadcast names the transaction in `txHash` and `nonce`.
+  Before, nothing told which transaction to look up.
 - Private payments refuse an amount with a comma. "1,000" was read as 1.
 - When a phone wallet gives no answer, a site no longer says "Please try again".
   It says to look into the wallet first, because the payment may have been sent.

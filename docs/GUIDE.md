@@ -164,6 +164,15 @@ await client.resetNonceReservation(signer.address, chainId);
 This reset can allow reuse of a transaction that the network may already have
 accepted, so it should not be used as an automatic retry mechanism.
 
+An error after the broadcast carries `txHash` and `nonce` (`XianClientError`).
+With `waitForTx`, a lost answer does not end the call: the client looks for the
+receipt until `timeoutMs` and throws the original error only when there is none.
+
+To retry, pass the same signed transaction to `broadcastTx` again. It runs at
+most once. When it already ran, the node refuses it because its own nonce is
+used. The client then looks up the hash and returns the receipt, with
+`admission: "unknown"`.
+
 If a broadcast reply names a different transaction, the SDK raises
 `RpcError` and leaves the outcome unresolved. Check the original transaction
 using the local hash in `error.details.txHash` before sending again.

@@ -1,4 +1,11 @@
 export class XianClientError extends Error {
+  /**
+   * Set when an error follows a broadcast: the network may have this
+   * transaction. Look it up by its hash before you send the payment again.
+   */
+  declare readonly txHash?: string;
+  declare readonly nonce?: number | bigint;
+
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = new.target.name;

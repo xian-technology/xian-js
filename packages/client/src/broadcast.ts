@@ -1,6 +1,6 @@
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
 import { RpcError, TransportError } from "./errors.js";
-import type { BroadcastMode, TransactionAdmission, TransactionSubmission } from "./types.js";
+import type { BroadcastMode, TransactionAdmission, TransactionReceipt, TransactionSubmission } from "./types.js";
 
 export const BROADCAST_ENDPOINTS: Record<BroadcastMode, string> = {
   async: "broadcast_tx_async",
@@ -40,6 +40,14 @@ function broadcastHash(returned: unknown, txHash: string): string | undefined {
     throw new RpcError("Broadcast transaction hash mismatch", { txHash });
   }
   return txHash;
+}
+
+/** The receipt settles what the broadcast left open. How the first copy was admitted stays unknown. */
+export function executedSubmission(
+  submission: Pick<TransactionSubmission, "mode" | "nonce" | "chiSupplied" | "txHash" | "response">,
+  receipt: TransactionReceipt
+): TransactionSubmission {
+  return { ...submission, submitted: true, admission: "unknown", finalized: true, message: receipt.message, receipt };
 }
 
 /** Decode admission/finality evidence; receipt polling belongs to the client. */
