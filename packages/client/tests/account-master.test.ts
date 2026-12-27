@@ -76,7 +76,7 @@ describe("one master account backup", { timeout: 60000 }, () => {
     expect(verifyAccountAuthorization(old.recovery.record.recovery, 0, tx.payload, tx.metadata.auth!.signature, "authority")).toBe(true);
     await expect(vault.submit(next, operation, old.active)).rejects.toThrow(/authority/);
     await vault.submit(next, operation, recovery); await vault.reconcile(sender);
-    await expect(vault.importActive(await readAccountCredential(file, password, "active"))).rejects.toThrow(/committed/);
+    await expect(vault.importActive(await readAccountCredential(file, password, "active"))).rejects.toThrow(/not the current keys/);
     await vault.importActive(await readAccountCredential(nextFile, password, "active"));
     const active = await vault.active(sender);
     expect(new HybridAccountSigner(active).getAddress()).toBe(sender);

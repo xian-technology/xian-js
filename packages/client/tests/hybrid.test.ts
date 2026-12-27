@@ -34,7 +34,7 @@ describe("production account authorization", { timeout: 60000 }, () => {
     expect(() => d.sign(payload(d), seed)).toThrow(/both/);
     const a = await d.exportBackup("active", password);
     await expect(d.verifyBackup("recovery", a, password)).rejects.toThrow();
-    await expect(d.verifyBackup("active", a, "wrong password")).rejects.toThrow();
+    await expect(d.verifyBackup("active", a, "wrong password")).rejects.toThrow("That password is not right.");
     await d.verifyBackup("active", a, password);
     expect(d.ready).toBe(false);
     await d.verifyBackup("recovery", await d.exportBackup("recovery", password), password);

@@ -1,64 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountUpgradeVault, UpgradeError, upgradeNotice, upgradeRefusal } from "../src/account-upgrade.js";
 import type { AccountVaultState } from "../src/account-vault.js";
+import { CHAIN, World, seed, sender } from "./strict-world.js";
 import { XianAccount, accountBackupFromMaster, createAccountMaster, exportAccountMaster, readAccountCredential, type AccountMasterBackup } from "../src/account-master.js";
 import { canonicalAccountJson, verifyAccountAuthorization } from "../src/hybrid.js";
 import { Ed25519Signer } from "../src/ed25519.js";
 import { prepareTransaction } from "../src/transaction.js";
-import type { XianSignedTransaction } from "../src/types.js";
 
-const seed = "56".repeat(32), sender = new Ed25519Signer(seed).address;
-const CHAIN = "strict-test";
-
-/** A strict network that lists `sender`, and a wallet storage that survives restarts. */
-class World {
-  policy: unknown = { version: 2, transition_chi: 4096, enrollment_open: true };
-  listed: unknown = true;
-  record: unknown = null;
-  balance: unknown = { __fixed__: "100.5" };
-  rate = 500;
-  nonce = 3;
-  saved: AccountVaultState | null = null;
-  /** The account of the phrase that the wallet shows. */
-  own?: XianAccount;
-  sent: XianSignedTransaction[] = [];
-  receipts = new Map<string, { success: boolean; message?: unknown }>();
-  answer: () => object = () => ({ submitted: true, admission: "accepted" });
-  /** Writes of the wallet and broadcasts, in their order. */
-  log: string[] = [];
-
-  /** The wallet after a restart: only what was saved is left. */
-  get vault(): AccountUpgradeVault {
-    return new AccountUpgradeVault({
-      load: async () => structuredClone(this.saved),
-      save: async (state) => { this.log.push("save"); this.saved = structuredClone(state); }
-    }, {
-      getChainId: async () => CHAIN,
-      getNonce: async () => this.nonce,
-      getState: async (contract, variable) => ({
-        "_accounts.policy": this.policy, "_accounts.legacy": this.listed, "_accounts.records": this.record,
-        "currency.balances": this.balance, "chi_cost.S": this.rate
-      })[`${contract}.${variable}`] ?? null,
-      getTx: async (hash) => {
-        const receipt = this.receipts.get(hash);
-        if (!receipt) throw new Error("not found");
-        return receipt;
-      },
-      broadcastTx: async (tx) => {
-        this.log.push("send");
-        this.sent.push(tx);
-        return this.answer() as never;
-      }
-    }, this.own);
-  }
-  /** Keys that were made and opened again from a backup. */
-  async ready(): Promise<void> {
-    await this.vault.prepareUpgrade(sender);
-    await this.vault.confirmUpgradeBackup(sender, structuredClone(this.saved));
-    this.log = [];
-  }
-  commit(tx = this.sent[0]): void { this.record = structuredClone(tx.payload.kwargs.record); }
-}
 let world: World;
 beforeEach(() => { world = new World(); });
 const refused = (code: string) => expect.objectContaining({ code });
@@ -222,6 +170,19 @@ describe("upgrade of an old account", { timeout: 60_000 }, () => {
     expect(last.payload.kwargs).toEqual(first.payload.kwargs);
     world.commit(first); // whichever of the two the network took
     expect(await world.vault.upgradeStatus(sender)).toEqual({ state: "done" });
+  });
+
+  it("knows its own keys when a refused attempt arrives while it looks", async () => {
+    await world.ready();
+    world.answer = () => ({ submitted: true, admission: "rejected", message: "busy" });
+    await expect(world.vault.sendUpgrade(sender, seed, "8.192")).rejects.toEqual(refused("refused"));
+    const vault = world.vault, { client } = vault as unknown as { client: { getState: (contract: string, variable: string, keys?: string[]) => Promise<unknown> } }, read = client.getState;
+    client.getState = async (contract, variable, keys) => {
+      const value = await read(contract, variable, keys);
+      if (variable === "records") world.commit(); // the network took it right after the first look
+      return value;
+    };
+    expect(await vault.upgradeStatus(sender)).toEqual({ state: "done" });
   });
 
   it("does not sign with another key than that of the address", async () => {

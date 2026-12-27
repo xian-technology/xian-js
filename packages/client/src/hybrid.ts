@@ -4,7 +4,7 @@ import { verifyEd25519Bytes } from "./ed25519.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { gcm } from "@noble/ciphers/aes.js";
-import { deriveBackupKey, requireBackupPassword } from "./backup-key.js";
+import { deriveBackupKey, openBackup, requireBackupPassword } from "./backup-key.js";
 import { sha3_256 } from "@noble/hashes/sha3.js";
 import { assertUnicode, compareUnicodeCodePoints } from "./runtime-wire.js";
 import { constructPermitMessage, type PermitTerms } from "./permits.js";
@@ -425,7 +425,7 @@ export async function decryptAccountBackup(
     ciphertext = bytes(v.ciphertext, v.ciphertext.length / 2);
   const key = await deriveBackupKey(password, salt);
   try {
-    const clear = gcm(key, iv, AAD).decrypt(ciphertext);
+    const clear = openBackup(key, iv, AAD, ciphertext);
     try {
       return parseAccountBackup(decodeRuntime(new TextDecoder("utf-8", {fatal: true}).decode(clear), "xian_vm_v1"));
     } finally {

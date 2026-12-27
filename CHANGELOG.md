@@ -58,6 +58,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   It keeps the keys before anything is signed, asks for an opened backup file, and goes
   on with the same keys after every stop. `UpgradeError.code` names the reason of a
   refusal, as in `xian-tech-py`.
+- `AccountUpgradeVault` also gives an account of a recovery phrase other keys:
+  `keyChangeStatus`, `prepareKeyChange`, `confirmKeyChange` and `sendKeyChange`. The phrase is the
+  authority, so no old backup file is needed. `AccountVault.openFile` takes the keys
+  of an account from a backup file, and `KEY_CHANGE_TEXT` has the words for the holder.
 - `listedAccounts` finds the listed addresses of a recovery phrase under all four
   derivations of released wallets, and `oldPrivateKey` reads every exported form of a key.
 - `AccountVault.readCredential` finds the current keys of an account in its own master
@@ -95,6 +99,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- While the network changes the keys of an account, `AccountVault` signs nothing with the old ones and
+  gives up a change that lost against another one. `upgradeStatus` no longer says that the
+  keys were changed elsewhere during a change of this wallet.
+- A wrong password for a backup file of an account says "That password is not right."
 - Every automatic nonce is at least the one the node names. A send failed once with "nonce
   was already used" after another wallet with the same account had sent something.
 - Sending the same signed transaction again after it ran returns its receipt. It

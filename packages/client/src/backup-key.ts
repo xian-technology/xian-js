@@ -1,3 +1,4 @@
+import { gcm } from "@noble/ciphers/aes.js";
 import { pbkdf2Async } from "@noble/hashes/pbkdf2.js";
 import { assertUnicode } from "./runtime-wire.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -19,6 +20,15 @@ let ownDerivation: BackupKeyDerivation | null = null;
  */
 export function setBackupKeyDerivation(derivation: BackupKeyDerivation | null): void {
   ownDerivation = derivation;
+}
+
+/** The clear text of a backup file. Its key follows from the password, so a wrong one shows here. */
+export function openBackup(key: Uint8Array, iv: Uint8Array, aad: Uint8Array, ciphertext: Uint8Array): Uint8Array {
+  try {
+    return gcm(key, iv, aad).decrypt(ciphertext);
+  } catch {
+    throw new Error("That password is not right.");
+  }
 }
 
 /** Portable backup formats use the same fixed PBKDF2 parameters. */

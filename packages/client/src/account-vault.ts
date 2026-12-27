@@ -38,7 +38,7 @@ export interface AccountVaultState {
     candidate: AccountBackup;
     transaction: XianSignedTransaction;
   }>;
-  /** New keys of old accounts, see `AccountUpgradeVault`. Gone once the network has them. */
+  /** New keys on their way, see `AccountUpgradeVault`. Gone once the network has them, or others in their place. */
   upgrades?: AccountUpgradeKeys[];
 }
 export interface AccountUpgradeKeys {
@@ -190,6 +190,17 @@ export class AccountVault {
   active(sender: string): Promise<AccountBackup> {
     return exclusive(this.store, () => this.activeUnlocked(sender));
   }
+  /** Takes the current keys of `sender` from a backup file, see `readCredential`. The account keeps its place in the wallet. */
+  async openFile(
+    sender: string,
+    file: string,
+    password: string,
+    openWallet: (backup: never, password: string) => Promise<{ accountVault?: unknown }>,
+  ): Promise<void> {
+    const backup = await this.readCredential(file, password, "active", sender, openWallet);
+    if (backup.sender !== sender) throw new Error("This file belongs to another account.");
+    await this.importActive(backup);
+  }
   /**
    * The current keys of an account in a backup file: the account's own, or one of a
    * whole wallet, which `openWallet` decrypts.
@@ -275,13 +286,14 @@ export class AccountVault {
       if (record !== null || !policy.enrollment_open) throw new Error("account is not eligible for this transition");
       await this.requireListed(policy, sender);
     }
+    await this.reconcileUnlocked(sender);
     const state = await this.state();
     if (state.pending.some((p) => matches(p.candidate, chain, sender)))
       throw new Error(
         "resolve the pending transition before creating new keys",
       );
     if (state.upgrades?.some((u) => matches(u.master, chain, sender)))
-      throw new Error("finish the upgrade with the keys that were created before");
+      throw new Error("finish the change with the keys that were created before");
     return new MasterAccountTransitionDraft(
       chain,
       sender,
@@ -363,12 +375,29 @@ export class AccountVault {
       await this.save(state);
       return "active";
     }
+    if (await this.dropOvertaken(state, chain, sender, record)) return this.reconcileUnlocked(sender);
     if (pending) return "pending";
     if ([...state.active, ...this.own(chain, sender)].some(current)) return "active";
     return record === null && !known.strict ? "legacy" : "missing-keys";
   }
+  /**
+   * Gives up new keys that lost to others: each epoch belongs to the first. Those that were sent
+   * stay for signing, should the node have been wrong.
+   */
+  private async dropOvertaken(state: AccountVaultState, chain: string, sender: string, record: AccountRecord | null): Promise<boolean> {
+    const lost = (b: { chain_id: string; sender: string; record: AccountRecord }) =>
+      matches(b, chain, sender) && record !== null && BigInt(b.record.epoch) <= BigInt(record.epoch);
+    const pending = state.pending.filter((p) => lost(p.candidate));
+    const upgrades = (state.upgrades ?? []).filter((u) => lost(u.master));
+    if (pending.length + upgrades.length === 0) return false;
+    retain(state, pending.map((p) => p.candidate));
+    state.pending = state.pending.filter((p) => !pending.includes(p));
+    state.upgrades = state.upgrades?.filter((u) => !upgrades.includes(u));
+    await this.save(state);
+    return true;
+  }
   /** Stops local retries only. A broadcast may still commit: retain its spending keys. */
-  private async archivePendingUnlocked(sender: string): Promise<void> {
+  protected async archivePendingUnlocked(sender: string): Promise<void> {
     const chain = await this.client.getChainId();
     await this.reconcileUnlocked(sender);
     const state = await this.state();
@@ -404,7 +433,7 @@ export class AccountVault {
       !areCurrent(b, await this.committed(b.sender))
     )
       throw new Error(
-        "active backup does not match the committed account on this chain",
+        "The keys in this file are not the current keys of the account.",
       );
     const state = await this.state();
     retain(
@@ -455,6 +484,8 @@ export class AccountVault {
   ): Promise<XianSignedTransaction> {
     const {sender, chain_id: chain} = tx.payload;
     if (chain !== await this.client.getChainId()) throw new Error("wrong account chain");
+    if ((await this.state()).pending.some((p) => matches(p.candidate, chain, sender)) && await this.reconcileUnlocked(sender) === "pending")
+      throw new Error("The network is changing the keys of this account. Wait a few seconds, then try again.");
     const known = await this.committed(sender), { record } = known;
     if (record !== null || (known.strict && await this.reconcileUnlocked(sender) === "active")) {
       const backup = (await this.state()).active.find(b => matches(b, chain, sender) && areCurrent(b, known))

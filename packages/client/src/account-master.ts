@@ -4,7 +4,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha512 } from "@noble/hashes/sha2.js";
-import { deriveBackupKey, requireBackupPassword } from "./backup-key.js";
+import { deriveBackupKey, openBackup, requireBackupPassword } from "./backup-key.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
@@ -120,7 +120,7 @@ async function decryptMaster(v: Record<string, unknown>, password: string): Prom
   const salt = bytes(v.salt, 16), iv = bytes(v.iv, 12), ciphertext = bytes(v.ciphertext, v.ciphertext.length / 2);
   const key = await deriveBackupKey(password, salt);
   try {
-    const clear = gcm(key, iv, AAD).decrypt(ciphertext);
+    const clear = openBackup(key, iv, AAD, ciphertext);
     try { return parseAccountMaster(read(new TextDecoder().decode(clear))); }
     finally { clear.fill(0); }
   } finally { key.fill(0); }

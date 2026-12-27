@@ -139,7 +139,7 @@ describe("what wallets of today have stored", { timeout: 60_000 }, () => {
     expect(await world.vault().reconcile(old.sender)).toBe("pending");
     await world.vault().retry(old.sender);
     expect(world.sent).toEqual([registration]);
-    await expect(world.spend(world.vault(), old.sender)).rejects.toThrow(/pending/);
+    await expect(world.spend(world.vault(), old.sender)).rejects.toThrow(/changing the keys of this account/);
   });
 
   it("takes the saved file of an account that the network never saw", async () => {
@@ -148,9 +148,9 @@ describe("what wallets of today have stored", { timeout: 60_000 }, () => {
     expect((await world.spend(world.vault(), old.sender)).metadata.auth!.scheme).toBe(OPENING_SCHEME);
     // Not of an address that has to be enrolled first, and not on another network.
     const enrolled = accountBackupFromMaster(createAccountMaster(CHAIN, "cd".repeat(32), 0, undefined, 2), "active");
-    await expect(world.vault().importActive(enrolled)).rejects.toThrow(/does not match/);
+    await expect(world.vault().importActive(enrolled)).rejects.toThrow(/not the current keys/);
     world.chain = "another";
-    await expect(world.vault().importActive(active)).rejects.toThrow(/does not match/);
+    await expect(world.vault().importActive(active)).rejects.toThrow(/not the current keys/);
   });
 
   it("finds the keys of such an account in the backup of a whole wallet", async () => {

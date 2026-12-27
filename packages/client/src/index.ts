@@ -125,12 +125,15 @@ export {
 } from "./account-vault.js";
 export {
   AccountUpgradeVault,
+  KEY_CHANGE_TEXT,
   UpgradeError,
   upgradeNotice,
   upgradeRefusal,
   type UpgradeNotice,
   type AccountUpgradeClient,
   type AccountUpgradeStatus,
+  type KeyChangeStatus,
+  type NewKeysOpen,
   type UpgradeErrorCode
 } from "./account-upgrade.js";
 export { ACCOUNT_TEXT, accountToShow, type ShownAccount } from "./account-choice.js";

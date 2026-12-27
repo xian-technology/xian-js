@@ -207,3 +207,21 @@ it and can stop at any point:
 
 `listedAccounts(client, seed)` finds the listed accounts of a recovery phrase in all
 the ways released wallets derived them.
+
+## Other keys for an account of a phrase
+
+If somebody may have seen the words, an account can get keys that don't follow from them. Its
+address stays. The phrase holds the authority for the first change, so no old file is needed.
+The same vault guides a wallet through it, for the `XianAccount` that it got as third argument:
+
+1. `keyChangeStatus(address)` tells whether it is possible, what it costs and how far it is.
+   An account that never sent anything is `unused`: the network has no keys to replace.
+2. `prepareKeyChange(address)` creates the new master, or returns the one already saved.
+   Write it to a file with `exportAccountMaster`.
+3. `confirmKeyChange(address, file, password)` opens that file and compares it.
+4. `sendKeyChange(address, cost)` signs and sends once. `resendUpgrade(address)` repeats it.
+
+Until the network decided, the vault signs nothing else for this account. Afterwards it signs with
+the new keys. Another wallet with the same words sees `replaced`, and
+`openFile(address, file, password, openWallet)` takes the keys from the file. `KEY_CHANGE_TEXT` has the
+words that all wallets show.
