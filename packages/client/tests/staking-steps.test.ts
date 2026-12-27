@@ -110,8 +110,26 @@ describe("the review of a step", () => {
 
   it("warns when the fee takes more than the step brings, once the fee is known", () => {
     expect(stakingReview(overview(), { kind: "collect", validator })!.warnings).toEqual([]);
-    expect(stakingReview(overview(), { kind: "collect", validator }, { chi: 3_000, chiRate: 500 })!.warnings).toEqual([expect.stringContaining("fee is higher")]);
-    expect(stakingReview(overview(), { kind: "collect", validator }, { chi: 3_000, chiRate: null })!.warnings).toEqual([]);
+    expect(stakingReview(overview(), { kind: "collect", validator }, { chi: 3_000, chiRate: 500, balance: "1000" })!.warnings).toEqual([expect.stringContaining("fee is higher")]);
+    expect(stakingReview(overview(), { kind: "collect", validator }, { chi: 3_000, chiRate: null, balance: "1" })!.warnings).toEqual([]);
+  });
+
+  it("warns when collecting takes the XIAN that has to stay for taking the stake out", () => {
+    const warnings = (balance: string | null, rewards: string, change = {}) =>
+      stakingReview(overview({ positions: [stake(berlin, "100", { rewards, ...change })] }), { kind: "collect", validator }, { chi: 3_000, chiRate: 500, balance })!.warnings;
+    const short = "After this, less than 20 XIAN are left in your wallet. You need that much to take your stake out again.";
+    expect(warnings("25.9", "0.01")).toEqual([expect.stringContaining("fee is higher"), short]);
+    expect(warnings("26", "0.01")).toEqual([expect.stringContaining("fee is higher")]);
+    // The rewards arrive in the wallet, unless they go to another address.
+    expect(warnings("19", "7")).toEqual([]);
+    expect(warnings("19", "7", { rewardsTo: id(9) })).toEqual([short]);
+    expect(warnings(null, "7")).toEqual([]);
+    // Every validator with stake needs its own way out. A stake that penalties took completely needs none.
+    const review = (...positions: StakePosition[]) => stakingReview(overview({ positions }), { kind: "collect", validator }, { chi: 3_000, chiRate: 500, balance: "30" })!;
+    const first = stake(berlin, "100", { rewards: "7" });
+    expect(review(first, stake(other, "5")).warnings).toEqual([expect.stringContaining("less than 40 XIAN")]);
+    expect(review(first, stake(other, "0")).warnings).toEqual([]);
+    expect(stakingReview(overview(), { kind: "takeOut", validator, amount: "50" }, { chi: 3_000, chiRate: 500, balance: "8" })!.warnings).toEqual([]);
   });
 
   it("is empty when what it is about is gone", () => {
