@@ -246,8 +246,13 @@ export class AccountUpgradeVault extends AccountVault {
     const keys = await this.reconcileUnlocked(sender);
     if (keys === "active") return { state: "done" };
     if (own) return { state: "replaced" };
-    if (await this.record(sender)) return { state: "elsewhere" };
-    if (keys === "pending") return { state: "sent" };
+    // A record that came after the look above may be this wallet's own.
+    if (await this.record(sender)) return { state: await this.reconcileUnlocked(sender) === "active" ? "done" : "elsewhere" };
+    return keys === "pending" ? { state: "sent" } : this.beforeUpgrade(policy, sender);
+  }
+
+  /** Nothing was sent yet: what the holder has to do, or why it is too late. */
+  private async beforeUpgrade(policy: AccountPolicy, sender: string): Promise<AccountUpgradeStatus> {
     if (!(await isListedAccount(this.client, sender))) return { state: "unlisted" };
     if (!policy.enrollment_open) return { state: "closed" };
     const chain = await this.client.getChainId();

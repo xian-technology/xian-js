@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountUpgradeVault, UpgradeError, upgradeNotice, upgradeRefusal } from "../src/account-upgrade.js";
 import type { AccountVaultState } from "../src/account-vault.js";
-import { accountBackupFromMaster, createAccountMaster, exportAccountMaster, readAccountCredential, type AccountMasterBackup } from "../src/account-master.js";
+import { XianAccount, accountBackupFromMaster, createAccountMaster, exportAccountMaster, readAccountCredential, type AccountMasterBackup } from "../src/account-master.js";
 import { canonicalAccountJson, verifyAccountAuthorization } from "../src/hybrid.js";
 import { Ed25519Signer } from "../src/ed25519.js";
 import { prepareTransaction } from "../src/transaction.js";
@@ -19,6 +19,8 @@ class World {
   rate = 500;
   nonce = 3;
   saved: AccountVaultState | null = null;
+  /** The account of the phrase that the wallet shows. */
+  own?: XianAccount;
   sent: XianSignedTransaction[] = [];
   receipts = new Map<string, { success: boolean; message?: unknown }>();
   answer: () => object = () => ({ submitted: true, admission: "accepted" });
@@ -47,7 +49,7 @@ class World {
         this.sent.push(tx);
         return this.answer() as never;
       }
-    });
+    }, this.own);
   }
   /** Keys that were made and opened again from a backup. */
   async ready(): Promise<void> {
@@ -146,6 +148,23 @@ describe("upgrade of an old account", { timeout: 60_000 }, () => {
     expect(world.sent).toEqual([]);
     await world.vault.sendUpgrade(sender, seed, "10.24");
     expect(world.sent).toHaveLength(1);
+  });
+
+  it.each([1, 2, 3])("never takes its own new keys for those of somebody else, with a block after read %i", async (reads) => {
+    await world.ready();
+    await world.vault.sendUpgrade(sender, seed, "8.192");
+    const { record } = world.sent[0].payload.kwargs;
+    Object.defineProperty(world, "record", { get: () => reads-- > 0 ? null : record });
+    expect((await world.vault.upgradeStatus(sender)).state).toMatch(/^(sent|done)$/);
+    expect(await world.vault.upgradeStatus(sender)).toEqual({ state: "done" });
+  });
+
+  it("says of an account of the phrase that its keys were replaced", async () => {
+    world.own = new XianAccount("67".repeat(32));
+    const { address } = world.own;
+    expect(await world.vault.upgradeStatus(address)).toEqual({ state: "done" });
+    world.record = (await new World().vault.prepareUpgrade(address)).record;
+    expect(await world.vault.upgradeStatus(address)).toEqual({ state: "replaced" });
   });
 
   it("keeps the account of somebody who upgraded first, and says so", async () => {
