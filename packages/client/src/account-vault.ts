@@ -135,6 +135,18 @@ function retain(state: AccountVaultState, backups: AccountBackup[]): void {
     if (!state.retained.some((b) => same(b, backup)))
       state.retained.push(backup);
 }
+/** The keys for `role` that a file has for a network. The error says what is wrong with the file if there are none. */
+function keysOf(opened: AccountVaultState, role: AccountKeyRole, chain: string): AccountBackup[] {
+  const masters = (opened.upgrades ?? []).map(({ master }) => accountBackupFromMaster(master, role));
+  const spending = [...opened.active, ...(opened.retained ?? []), ...opened.pending.map(({ candidate }) => candidate)];
+  const here = (backups: AccountBackup[]) => backups.filter((backup) => backup.chain_id === chain);
+  const found = here(role === "active" ? [...masters, ...spending] : masters);
+  if (found.length > 0) return found;
+  throw new Error(here(spending).length > 0
+    ? "This file can't change or recover keys. Choose the one that you saved under \"Protect your account\", or the account's master backup."
+    : "This file has no keys for this network.");
+}
+
 /** Stateful wallet boundary: never treats CheckTx acceptance as activation. */
 export class AccountVault {
   constructor(
@@ -198,16 +210,7 @@ export class AccountVault {
    * `sender` chooses between the accounts of a file that has several.
    */
   async credentialIn(opened: AccountVaultState, role: AccountKeyRole, sender: string): Promise<AccountBackup> {
-    const chain = await this.client.getChainId();
-    const masters = (opened.upgrades ?? []).map(({ master }) => accountBackupFromMaster(master, role));
-    const spending = [...opened.active, ...(opened.retained ?? []), ...opened.pending.map(({ candidate }) => candidate)];
-    const here = (backups: AccountBackup[]) => backups.filter((backup) => backup.chain_id === chain);
-    const found = here(role === "active" ? [...masters, ...spending] : masters);
-    if (found.length === 0) {
-      throw new Error(here(spending).length > 0
-        ? "This file can't change or recover keys. Choose the one that you saved under \"Protect your account\", or the account's master backup."
-        : "This file has no keys for this network.");
-    }
+    const found = keysOf(opened, role, await this.client.getChainId());
     const senders = new Set(found.map((backup) => backup.sender));
     if (!senders.has(sender) && senders.size > 1)
       throw new Error("This file has the keys of several accounts. Enter the address of the account you mean.");
