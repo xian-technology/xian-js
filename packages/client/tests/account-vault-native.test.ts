@@ -92,6 +92,7 @@ describe("the new account in a wallet", { timeout: 60_000 }, () => {
     await expect(world.spend(world.vault(account))).rejects.toMatchObject({ code: "not_here" });
     await expect(world.vault(account).assertLegacyMessageSigning(account.address)).rejects.toMatchObject({ code: "not_here" });
     await expect(world.vault(account).active(account.address)).rejects.toMatchObject({ code: "not_here" });
+    expect(await world.vault(account).upgradeStatus(account.address)).toEqual({ state: "none" });
   });
 
   it("leaves other accounts of the wallet alone", async () => {

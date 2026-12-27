@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, createHmac, pbkdf2Sync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   XianAccount, accountBackupFromMaster, createAccountMaster, exportAccountMaster, importAccountMaster,
@@ -11,7 +11,9 @@ import { HybridAccountSigner, OPENING_SCHEME, SCHEME, accountAddress, verifyAcco
 import { isHybridSpend, decodeSubmittedTransaction, prepareTransaction } from "../src/transaction.js";
 
 /** Written by xian-py: `python tests/unit/test_account.py`. Both SDKs keep the same file. */
-const vector = JSON.parse(readFileSync(new URL("./fixtures/account.json", import.meta.url), "utf8"));
+const FIXTURE = new URL("./fixtures/account.json", import.meta.url);
+const SOURCE = new URL("../../../../xian-py/tests/fixtures/account.json", import.meta.url);
+const vector = JSON.parse(readFileSync(FIXTURE, "utf8"));
 const PHRASE: string = vector.phrase;
 const CHAIN = "strict-test";
 const password = "a long test password";
@@ -74,6 +76,8 @@ describe("an account from a recovery phrase", { timeout: 60_000 }, () => {
     expect(createAccountMaster(CHAIN, undefined, 0, account.masterSeed, 2, 3)).toEqual(here);
     const file = await exportAccountMaster(here, password);
     expect(await importAccountMaster(file, password)).toEqual(here);
+    const { policy_version: _, ...unmarked } = here;
+    expect(accountBackupFromMaster(unmarked, "active").policy_version).toBe(2);
     const active = await readAccountCredential(file, password, "active");
     expect(active).toEqual(account.onChain(CHAIN).backup);
     expect(await readAccountCredential(file, password, "recovery")).toEqual(accountBackupFromMaster(here, "recovery"));
@@ -122,6 +126,10 @@ describe("the first transaction", { timeout: 60_000 }, () => {
     expect(raw.subarray(5 + 3401 + 3968, 5 + 3401 + 3968 + 97241).equals(record)).toBe(true);
     expect(raw.subarray(5 + 3401 + 3968 + 97241).toString()).toContain('"kwargs":{"record":""}');
     expect(decodeSubmittedTransaction(raw, "xian_vm_v2")).toEqual(signed);
+  });
+
+  it.skipIf(!existsSync(SOURCE))("keeps the copy identical to the xian-py fixture", () => {
+    expect(readFileSync(FIXTURE, "utf8")).toBe(readFileSync(SOURCE, "utf8"));
   });
 
   it("has the bytes of the vector that xian-py wrote", () => {
@@ -190,6 +198,9 @@ describe("choosing the form of a transaction", { timeout: 60_000 }, () => {
       expect(tx.metadata.auth!.scheme).toBe(SCHEME);
       expect(net.reads).toEqual([]);
     }
+    // Under policy version 1 no transaction carries keys.
+    const { policy_version: _, ...unmarked } = old;
+    expect(new HybridAccountSigner(unmarked, 1).signTransaction({ payload: transfer(0, old.sender) }).metadata.auth!.scheme).toBe(SCHEME);
   });
 
   it("says that the phrase is not enough after the keys were replaced", async () => {

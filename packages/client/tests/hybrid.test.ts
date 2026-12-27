@@ -279,6 +279,7 @@ describe("production account authorization", { timeout: 60000 }, () => {
       const strict = fresh.onChain("local-test").forRecord(fresh.record).signTransaction(call(1));
       const nodeCode = `import sys,json,base64
 from xian.account_registry import AccountRegistry
+from xian_accounts.hybrid import OPENING_TAG,parse_opening
 from xian.utils.tx import decode_and_validate_transaction_static_bytes
 class Driver:
  def __init__(self,version):
@@ -292,8 +293,7 @@ for scenario in json.load(sys.stdin):
   raw=base64.b64decode(wire,validate=True)
   tx=decode_and_validate_transaction_static_bytes(raw,chain_id='local-test',account_registry=AccountRegistry(d,'local-test'))
   p=tx['payload']
-  keys=tx['metadata'].get('auth',{}).get('record')
-  if keys: d.data[('_accounts.records:'+p['sender']).encode()]=json.dumps(keys).encode()
+  if raw.startswith(OPENING_TAG): d.data[('_accounts.records:'+p['sender']).encode()]=json.dumps(parse_opening(raw)[0].to_dict()).encode()
   if p['contract']=='_accounts': d.data[('_accounts.records:'+p['sender']).encode()]=json.dumps(p['kwargs']['record']).encode()
  for wire in scenario['reject']:
   try: decode_and_validate_transaction_static_bytes(base64.b64decode(wire),chain_id='local-test',account_registry=AccountRegistry(d,'local-test'))
