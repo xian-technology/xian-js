@@ -6,6 +6,15 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Added
+
+- `AccountUpgradeVault` gives an account of an old network its new keys, for wallets.
+  It keeps the keys before anything is signed, asks for an opened backup file, and goes
+  on with the same keys after every stop. `UpgradeError.code` names the reason of a
+  refusal, as in `xian-tech-py`.
+- `listedAccounts` finds the listed addresses of a recovery phrase under all four
+  derivations of released wallets, and `oldPrivateKey` reads every exported form of a key.
+
 ### Fixed
 
 - Accounts work on a strict network that lists the addresses of an old one. The SDK

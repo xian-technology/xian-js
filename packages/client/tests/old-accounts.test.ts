@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { listedAccounts, oldPhraseKeys, oldPrivateKey } from "../src/old-accounts.js";
+import { listedAccounts, oldPhraseKeys, oldPrivateKey, withOldAccount } from "../src/old-accounts.js";
 import { publicKeyFromPrivateKey } from "../src/ed25519.js";
 import { hexToBytes } from "../src/encoding.js";
 
@@ -46,6 +46,17 @@ describe("keys of released wallets", () => {
     })));
     expect(asked).toEqual(Array(80).fill("_accounts.legacy"));
     expect(most).toBe(8);
+  });
+
+  it("adds a found account once, under its number today or a new one, with a free name", () => {
+    const wallet = (index: number, name: string, publicKey: string) => ({ index, name, publicKey, encryptedPrivateKey: publicKey });
+    const found = (address: string, account: number, current: boolean) => ({ address, account, current, privateKey: "", encryptedPrivateKey: address });
+    const first = [wallet(0, "Account 1", "a")];
+    expect(withOldAccount(first, found("a", 0, false))).toBe(first);
+    expect(withOldAccount(first, found("b", 7, true)).at(-1)).toEqual(wallet(7, "Account 2", "b"));
+    expect(withOldAccount(first, found("b", 7, false)).at(-1)).toEqual(wallet(1, "Account 2", "b"));
+    const taken = [...first, wallet(4, "Account 3", "c")];
+    expect(withOldAccount(taken, found("b", 4, true)).at(-1)).toEqual(wallet(5, "Account 4", "b"));
   });
 
   it("does not take an unanswered question for an address that is not listed", async () => {

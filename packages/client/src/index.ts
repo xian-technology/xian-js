@@ -73,4 +73,30 @@ export * from "./hybrid.js";
 export { XIAN_PERMIT_MESSAGE_TAG, constructPermitMessage, type PermitTerms } from "./permits.js";
 export * from "./account-master.js";
 export { setBackupKeyDerivation, type BackupKeyDerivation } from "./backup-key.js";
-export * from "./account-vault.js";
+export {
+  AccountVault,
+  parseAccountVault,
+  type AccountRegistryClient,
+  type AccountUpgradeKeys,
+  type AccountVaultState,
+  type AccountVaultStore
+} from "./account-vault.js";
+export {
+  AccountUpgradeVault,
+  UpgradeError,
+  upgradeNotice,
+  upgradeRefusal,
+  type UpgradeNotice,
+  type AccountUpgradeClient,
+  type AccountUpgradeStatus,
+  type UpgradeErrorCode
+} from "./account-upgrade.js";
+export {
+  listedAccounts,
+  oldPhraseKeys,
+  oldPrivateKey,
+  withOldAccount,
+  type OldAccount,
+  type OldAccountClient,
+  type StoredWalletAccount
+} from "./old-accounts.js";
