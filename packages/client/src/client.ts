@@ -636,7 +636,9 @@ export class XianClient {
       const value = asRecord(asRecord(data.result).response).value;
       if (value === EMPTY_ABCI_VALUE) return null;
       if (typeof value !== "string" || !value) throw new AbciError("missing account registry response");
-      const decoded = decodeRuntime(base64ToUtf8(value), this.vmProfile);
+      const text = base64ToUtf8(value);
+      if (text === "True") return true; // an entry of `_accounts.legacy`, the list of old addresses
+      const decoded = decodeRuntime(text, this.vmProfile);
       if (decoded === null) throw new AbciError("invalid account registry response");
       return decoded;
     }

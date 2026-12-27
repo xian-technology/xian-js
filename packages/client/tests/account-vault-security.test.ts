@@ -177,6 +177,33 @@ it("allows old networks and refuses legacy signing under strict or malformed pol
   await vault.assertLegacyMessageSigning(sender);
 });
 
+it("creates and signs new keys only for an address that a strict network lists while it is open", async () => {
+  const h = harness();
+  let policy: Record<string, unknown> = { version: 2, transition_chi: 4096, enrollment_open: true };
+  let listed: unknown = null;
+  const vault = new AccountVault(h.store, { ...h.client, getState: async (_, variable) =>
+    variable === "policy" ? policy : variable === "legacy" ? listed : null });
+  expect((await vault.policy()).enrollment_open).toBe(true);
+  for (const answer of [null, false, "True"]) {
+    listed = answer;
+    await expect(vault.begin(sender, "enroll")).rejects.toThrow(/not listed/);
+    await expect(vault.submit(draft, "enroll", seed)).rejects.toThrow(/not listed/);
+  }
+  listed = true;
+  for (const closed of [{ version: 2, transition_chi: 4096, enrollment_open: false }, { version: 2, transition_chi: 4096 }]) {
+    policy = closed;
+    expect((await vault.policy()).enrollment_open).toBe(false);
+    await expect(vault.begin(sender, "enroll")).rejects.toThrow(/not eligible/);
+  }
+  policy = { version: 2, transition_chi: 4096, enrollment_open: 1 };
+  await expect(vault.policy()).rejects.toThrow(/not enabled/);
+  expect(h.client.broadcastTx).not.toHaveBeenCalled();
+  policy = { version: 2, transition_chi: 4096, enrollment_open: true };
+  expect((await vault.begin(sender, "enroll")).active.sender).toBe(sender);
+  await vault.submit(draft, "enroll", seed);
+  expect(h.client.broadcastTx).toHaveBeenCalledTimes(1);
+});
+
 it("does not downgrade a strict backup when a registry peer reports an older policy", async () => {
   const strict = AccountTransitionDraft.create("local-test");
   const h = harness();

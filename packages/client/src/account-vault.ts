@@ -186,11 +186,13 @@ export class AccountVault {
       unknown
     > | null;
     if (p === null) return null;
+    // Version 2 has `enrollment_open` only where old addresses are listed.
+    const enrolls = p?.version === 1 || Object.hasOwn(p ?? {}, "enrollment_open");
     if (
       !p ||
       (p.version !== 1 && p.version !== 2) ||
-      Object.keys(p).sort().join(",") !== (p.version === 1 ? "enrollment_open,transition_chi,version" : "transition_chi,version") ||
-      (p.version === 1 && typeof p.enrollment_open !== "boolean") ||
+      Object.keys(p).sort().join(",") !== (enrolls ? "enrollment_open,transition_chi,version" : "transition_chi,version") ||
+      (enrolls && typeof p.enrollment_open !== "boolean") ||
       !["number", "bigint"].includes(typeof p.transition_chi) ||
       (typeof p.transition_chi === "number" &&
         !Number.isSafeInteger(p.transition_chi)) ||
@@ -203,6 +205,10 @@ export class AccountVault {
       version: p.version,
       enrollment_open: p.enrollment_open === true,
     };
+  }
+  private async requireListed(policy: AccountPolicy, sender: string): Promise<void> {
+    if (policy.version === 2 && await this.client.getState("_accounts", "legacy", [sender]) !== true)
+      throw new Error("account is not listed for an upgrade on this network");
   }
   private async beginUnlocked(
     sender: string,
@@ -217,6 +223,7 @@ export class AccountVault {
         : record === null
     )
       throw new Error("account is not eligible for this transition");
+    if (operation === "enroll") await this.requireListed(policy, sender);
     const state = await this.state();
     if (state.pending.some((p) => matches(p.candidate, chain, sender)))
       throw new Error(
@@ -245,6 +252,7 @@ export class AccountVault {
         : !authority || typeof authority === "string" || !same(record, authority.record))
     )
       throw new Error("account state changed; do not enroll with stale keys");
+    if (operation === "enroll") await this.requireListed(policy, b.sender);
     const state = await this.state();
     if (state.pending.some((p) => matches(p.candidate, chain, b.sender)))
       throw new Error("pending transition must be resolved first");

@@ -221,6 +221,16 @@ describe("production account authorization", { timeout: 60000 }, () => {
       await expect(client.getState("_accounts", "records", [sender])).rejects.toThrow();
     }
   });
+  it("reads whether the network lists an old address, and refuses other answers", async () => {
+    const { XianClient } = await import("../src/client.js");
+    const read = (value: string) => new XianClient({
+      rpcUrl: "http://127.0.0.1:26657",
+      fetchFn: async () => new Response(JSON.stringify({ result: { response: { code: 0, value } } }), { status: 200 })
+    }).getState("_accounts", "legacy", [sender]);
+    expect(await read(btoa("True"))).toBe(true);
+    expect(await read("AA==")).toBe(null);
+    for (const value of ["", btoa("False"), btoa("something")]) await expect(read(value)).rejects.toThrow(/registry/);
+  });
   it("does not broadcast if durable storage fails", async () => {
     const d = await verified();
     let calls = 0;

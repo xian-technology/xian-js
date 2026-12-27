@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Accounts work on a strict network that lists the addresses of an old one. The SDK
+  did not know `enrollment_open` in the account policy of such a network, so nobody
+  could send there. New keys are created and signed only for a listed address.
 - `cancel_payout` of `dao` gets 40 chi more than its simulation
   (`CANCEL_PAYOUT_CHI_MARGIN`). When two validators cancelled a treasury payout at
   the same moment, the second call ran out of chi and the payout kept waiting.
