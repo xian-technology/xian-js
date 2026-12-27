@@ -8,6 +8,7 @@ import {
   MAX_TX_CHI,
   SimulationError,
   TransactionError,
+  VALIDATOR_VOTE_CHI_MARGIN,
   XianClient,
   chiEstimateMargin,
   chiToSupply,
@@ -76,7 +77,7 @@ describe("chiToSupply", () => {
     });
 
   it.each([
-    ["validators", "delegate"], ["validators", "vote"], ["con_other", "claim_unbond"], ["con_other", "unlock"],
+    ["validators", "delegate"], ["con_other", "claim_unbond"], ["con_other", "unlock"],
     ["currency", "transfer"]
   ])(
     "keeps the small margin for %s.%s", (contract, method) => {
@@ -84,6 +85,11 @@ describe("chiToSupply", () => {
       expect(chiEstimateMargin(call)).toBe(CHI_ESTIMATE_MARGIN);
       expect(chiToSupply(255, undefined, call)).toBe(257);
     });
+
+  it.each(["validators", "governance"])("covers the vote that decides in %s", (contract) => {
+    expect(VALIDATOR_VOTE_CHI_MARGIN).toBe(500);
+    expect(chiToSupply(2_808, undefined, { contract, function: "vote" })).toBe(3_308);
+  });
 
   it("refuses an estimate above the cap", () => {
     expect(() => chiToSupply(MAX_TX_CHI + 1)).toThrow(TransactionError);
