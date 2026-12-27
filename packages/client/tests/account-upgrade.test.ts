@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountUpgradeVault, UpgradeError, upgradeNotice, upgradeRefusal } from "../src/account-upgrade.js";
 import type { AccountVaultState } from "../src/account-vault.js";
-import { accountBackupFromMaster, exportAccountMaster, readAccountCredential } from "../src/account-master.js";
+import { accountBackupFromMaster, createAccountMaster, exportAccountMaster, readAccountCredential, type AccountMasterBackup } from "../src/account-master.js";
 import { canonicalAccountJson, verifyAccountAuthorization } from "../src/hybrid.js";
 import { Ed25519Signer } from "../src/ed25519.js";
 import { prepareTransaction } from "../src/transaction.js";
@@ -261,5 +261,51 @@ describe("upgrade of an old account", { timeout: 60_000 }, () => {
     await world.vault.sendUpgrade(sender, seed, "8.192");
     world.commit();
     expect(await world.vault.waitingAccounts([sender])).toEqual([]);
+  });
+});
+
+describe("the keys in a backup file", { timeout: 60_000 }, () => {
+  it("come from the account's own file, or from one of a whole wallet, which the wallet opens", async () => {
+    const master = await world.vault.prepareUpgrade(sender), vault = structuredClone(world.saved)!;
+    world.record = structuredClone(master.record);
+    const recovery = accountBackupFromMaster(master, "recovery"), password = "a long test password";
+    const opened: unknown[] = [];
+    const open = async (...input: unknown[]) => { opened.push(input); return { accountVault: vault }; };
+    const own = await exportAccountMaster(master, password);
+    expect(await world.vault.readCredential(own, password, "recovery", sender, open)).toEqual(recovery);
+    expect(opened).toEqual([]);
+    const wallet = { version: 3, kind: "xian-wallet-backup", ciphertext: "…" };
+    expect(await world.vault.readCredential(JSON.stringify(wallet), password, "recovery", sender, open)).toEqual(recovery);
+    expect(opened).toEqual([[wallet, password]]);
+    await expect(world.vault.readCredential(JSON.stringify(wallet), password, "recovery", sender, async () => ({}))).rejects.toThrow(/no keys for this network/);
+    await expect(world.vault.readCredential("no file", password, "recovery", sender, open)).rejects.toThrow("invalid backup");
+  });
+
+  it("are those that the network has now, for spending and for replacing them", async () => {
+    await world.vault.prepareUpgrade(sender);
+    const file = structuredClone(world.saved)!, master = file.upgrades![0]!.master;
+    await expect(world.vault.credentialIn(file, "recovery", sender)).rejects.toThrow(/not the current keys/);
+    world.record = structuredClone(master.record);
+    for (const role of ["active", "recovery"] as const)
+      expect(await world.vault.credentialIn(file, role, sender)).toEqual(accountBackupFromMaster(master, role));
+
+    // A file from after the upgrade can spend, but not replace the keys.
+    await world.vault.upgradeStatus(sender);
+    const later = structuredClone(world.saved)!;
+    expect(later.upgrades).toBeUndefined();
+    expect(await world.vault.credentialIn(later, "active", sender)).toEqual(accountBackupFromMaster(master, "active"));
+    await expect(world.vault.credentialIn(later, "recovery", sender)).rejects.toThrow(/can't change or recover keys/);
+  });
+
+  it("belong to the only account in the file, or to the one that is asked for", async () => {
+    const other = createAccountMaster(CHAIN, "12".repeat(32), 0, "34".repeat(32), 2);
+    const elsewhere = createAccountMaster("another-chain", sender, 0, "35".repeat(32), 2);
+    const file = (...masters: AccountMasterBackup[]): AccountVaultState => ({ version: 1, active: [], pending: [], upgrades: masters.map((master) => ({ master, saved: true })) });
+    world.record = other.record;
+    expect((await world.vault.credentialIn(file(other, elsewhere), "recovery", "an empty wallet")).sender).toBe(other.sender);
+    const mine = createAccountMaster(CHAIN, sender, 0, "36".repeat(32), 2);
+    await expect(world.vault.credentialIn(file(other, mine), "recovery", "an empty wallet")).rejects.toThrow(/several accounts/);
+    expect((await world.vault.credentialIn(file(mine, other), "recovery", other.sender)).sender).toBe(other.sender);
+    await expect(world.vault.credentialIn(file(elsewhere), "recovery", sender)).rejects.toThrow(/no keys for this network/);
   });
 });

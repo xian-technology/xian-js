@@ -5,6 +5,7 @@ import {
   parseAccountBackup,
   parseAccountRecord,
   type AccountBackup,
+  type AccountKeyRole,
   type AccountOperation,
   type AccountRecord,
 } from "./hybrid.js";
@@ -12,10 +13,11 @@ import {
   MasterAccountTransitionDraft,
   accountBackupFromMaster,
   parseAccountMaster,
+  readAccountCredential,
   type AccountMasterBackup,
 } from "./account-master.js";
 import { isListedAccount } from "./old-accounts.js";
-import { canonicalizeRuntime } from "./encoding.js";
+import { canonicalizeRuntime, decodeRuntime } from "./encoding.js";
 import type {
   XianSignedTransaction,
   XianUnsignedTransaction,
@@ -174,6 +176,46 @@ export class AccountVault {
   }
   active(sender: string): Promise<AccountBackup> {
     return exclusive(this.store, () => this.activeUnlocked(sender));
+  }
+  /**
+   * The current keys of an account in a backup file: the account's own, or one of a
+   * whole wallet, which `openWallet` decrypts.
+   */
+  async readCredential(
+    file: string,
+    password: string,
+    role: AccountKeyRole,
+    sender: string,
+    openWallet: (backup: never, password: string) => Promise<{ accountVault?: unknown }>,
+  ): Promise<AccountBackup> {
+    const backup = decodeRuntime(file, "xian_vm_v1") as { kind?: unknown } | null;
+    if (backup?.kind !== "xian-wallet-backup") return readAccountCredential(file, password, role);
+    const { accountVault } = await openWallet(backup as never, password);
+    return this.credentialIn(parseAccountVault(accountVault ?? { version: 1, active: [], pending: [] }), role, sender);
+  }
+  /**
+   * The current keys of an account in `opened`, the vault of a wallet's backup file.
+   * `sender` chooses between the accounts of a file that has several.
+   */
+  async credentialIn(opened: AccountVaultState, role: AccountKeyRole, sender: string): Promise<AccountBackup> {
+    const chain = await this.client.getChainId();
+    const masters = (opened.upgrades ?? []).map(({ master }) => accountBackupFromMaster(master, role));
+    const spending = [...opened.active, ...(opened.retained ?? []), ...opened.pending.map(({ candidate }) => candidate)];
+    const here = (backups: AccountBackup[]) => backups.filter((backup) => backup.chain_id === chain);
+    const found = here(role === "active" ? [...masters, ...spending] : masters);
+    if (found.length === 0) {
+      throw new Error(here(spending).length > 0
+        ? "This file can't change or recover keys. Choose the one that you saved under \"Protect your account\", or the account's master backup."
+        : "This file has no keys for this network.");
+    }
+    const senders = new Set(found.map((backup) => backup.sender));
+    if (!senders.has(sender) && senders.size > 1)
+      throw new Error("This file has the keys of several accounts. Enter the address of the account you mean.");
+    const account = senders.has(sender) ? sender : found[0]!.sender;
+    const record = await this.record(account);
+    const current = found.find((backup) => backup.sender === account && same(backup.record, record));
+    if (!current) throw new Error("The keys in this file are not the current keys of the account.");
+    return current;
   }
   sign(
     tx: XianUnsignedTransaction,

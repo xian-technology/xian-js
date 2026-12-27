@@ -14,6 +14,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   refusal, as in `xian-tech-py`.
 - `listedAccounts` finds the listed addresses of a recovery phrase under all four
   derivations of released wallets, and `oldPrivateKey` reads every exported form of a key.
+- `AccountVault.readCredential` finds the current keys of an account in its own master
+  backup or in the backup file of a whole wallet.
 - `describeTreasuryPayout` reads amount, token and recipient for `dao.pay` and
   `dao.cancel_payout`, whose arguments only carry a number.
 
