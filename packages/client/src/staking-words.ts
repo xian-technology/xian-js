@@ -43,7 +43,7 @@ const LEAVE = "Take your stake out and choose another validator.";
 const STATUS: Record<StakingValidatorState, { label: string; text: string | null }> = {
   earning: { label: "Active", text: null },
   waiting: { label: "Not active yet", text: "This validator is not active yet. Until it is, stake there earns nothing." },
-  low: { label: "Too little stake", text: "This validator has less stake than it needs to be active. Until it has enough, stake there earns nothing." },
+  low: { label: "Too little stake", text: "This validator has less stake than it needs to be active. While it is not active, stake there earns nothing." },
   jailed: { label: "Shut out", text: "The network has shut this validator out for a fault. Until it is let in again, stake there earns nothing." },
   leaving: { label: "Stops soon", text: `This validator stops soon. From then on, stake there earns nothing. ${LEAVE}` },
   left: { label: "Stopped", text: `This validator has stopped, so stake there earns nothing. ${LEAVE}` }

@@ -367,6 +367,8 @@ describe("the words", () => {
     for (const state of ["waiting", "low", "jailed", "leaving", "left"] as const) {
       expect(validatorStatus(entry({ state })).text).toContain("earns nothing");
     }
+    // It can still be active, for example as the last one, and then it still earns.
+    expect(validatorStatus(entry({ state: "low" })).text).toContain("While it is not active, stake there earns nothing.");
     expect(validatorStatus(entry({ penalty: true }))).toMatchObject({ label: "Penalty open", text: expect.stringMatching(/^A penalty/) });
     expect(validatorStatus(entry({ penalty: true, state: "jailed" })).text).toMatch(/shut this validator out.*A penalty/);
   });
