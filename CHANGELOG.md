@@ -53,12 +53,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 - `propose` and `vote` of a DAO and `unlock` of `con_dao_power` get 250 chi more
   than their simulation (`DAO_CHI_MARGIN`). A vote that turned the result could
   run out of chi.
-- `vote` of `validators` and `governance` gets 500 chi more than its simulation
+- `vote` of `validators` and `governance` gets 1,900 chi more than its simulation
   (`VALIDATOR_VOTE_CHI_MARGIN`). When several validators voted at once, the vote
   that decided ran out of chi and the proposal stayed open. A vote that does not
-  decide pays 250 chi for it. Votes to add, remove or slash a member, to change
-  the validator policy or, with seven or more validators, to jail a member need
-  still more: vote again if one runs out of chi.
+  decide pays 950 chi for it. With more than 13 validators or `hybrid` selection
+  a deciding vote can still run out of chi: vote again.
 
 ### Fixed
 

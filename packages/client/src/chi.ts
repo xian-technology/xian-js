@@ -31,13 +31,13 @@ export const DAO_CHI_MARGIN = 250;
 /**
  * Chi added for a vote of the validators. The vote that decides also carries out
  * the proposal, but it is often simulated while an earlier vote is still missing.
- * Measured on 27 December 2026 with five validators: it needs up to 490 chi more.
- * Some proposals need more and can still run out of chi, then vote again: removing
- * (1,300), adding (680) or slashing (630) a member, a change of the validator
- * policy (1,550), and jailing a member once there are seven validators or more.
- * A vote that does not decide pays half of the margin.
+ * Measured on 27 December 2026: a change of the validator policy (1,550) and the
+ * removal of a member (1,300) need the most with five validators, and this covers
+ * every proposal with up to 13. With more, or with `hybrid` selection, a deciding
+ * vote can still run out of chi, then vote again. A vote that does not decide pays
+ * half of the margin.
  */
-export const VALIDATOR_VOTE_CHI_MARGIN = 500;
+export const VALIDATOR_VOTE_CHI_MARGIN = 1_900;
 
 const CALL_MARGINS = new Map([
   ["validators.undelegate", WITHDRAWAL_CHI_MARGIN],

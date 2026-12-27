@@ -87,8 +87,8 @@ describe("chiToSupply", () => {
     });
 
   it.each(["validators", "governance"])("covers the vote that decides in %s", (contract) => {
-    expect(VALIDATOR_VOTE_CHI_MARGIN).toBe(500);
-    expect(chiToSupply(2_808, undefined, { contract, function: "vote" })).toBe(3_308);
+    expect(VALIDATOR_VOTE_CHI_MARGIN).toBe(1_900);
+    expect(chiToSupply(2_808, undefined, { contract, function: "vote" })).toBe(4_708);
   });
 
   it("refuses an estimate above the cap", () => {
