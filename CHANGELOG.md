@@ -6,39 +6,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
-### Added
-
-- `AccountUpgradeVault` gives an account of an old network its new keys, for wallets.
-  It keeps the keys before anything is signed, asks for an opened backup file, and goes
-  on with the same keys after every stop. `UpgradeError.code` names the reason of a
-  refusal, as in `xian-tech-py`.
-- `listedAccounts` finds the listed addresses of a recovery phrase under all four
-  derivations of released wallets, and `oldPrivateKey` reads every exported form of a key.
-- `AccountVault.readCredential` finds the current keys of an account in its own master
-  backup or in the backup file of a whole wallet.
-- `stakingOverview` reads the staking of an account for a wallet: the validators to choose
-  from, what each stake is worth now, open rewards, and what is on its way out.
-  `stakingCalls` has the transactions, `stakingRoom` keeps the fees for taking out again,
-  `stakeToFetch` finds what is free, `chooseStakeAmount` checks a typed amount,
-  `stakingReview` says before signing what a step does and costs, and `validatorStatus`,
-  `leavingText` and `stakingRefusal` say the rest in words.
-- `describeTreasuryPayout` reads amount, token and recipient for `dao.pay` and
-  `dao.cancel_payout`, whose arguments only carry a number.
-
-### Changed
-
-- `dao.pay` and `dao.cancel_payout` are never approved by a stored rule, and no rule can
-  be made for them (`isTreasuryPayoutCall`).
-
-### Fixed
-
-- Accounts work on a strict network that lists the addresses of an old one. The SDK
-  did not know `enrollment_open` in the account policy of such a network, so nobody
-  could send there. New keys are created and signed only for a listed address.
-- `cancel_payout` of `dao` gets 40 chi more than its simulation
-  (`CANCEL_PAYOUT_CHI_MARGIN`). When two validators cancelled a treasury payout at
-  the same moment, the second call ran out of chi and the payout kept waiting.
-
 ## 0.7.0 - 2026-12-25
 
 ### Breaking
@@ -71,6 +38,22 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   the transaction yet. Refusals of the wallet come in plain words.
 - `displayName` in `@xian-tech/web-kit` shows a name that anybody can choose
   without hidden characters and never too long.
+- `AccountUpgradeVault` gives an account of an old network its new keys, for wallets.
+  It keeps the keys before anything is signed, asks for an opened backup file, and goes
+  on with the same keys after every stop. `UpgradeError.code` names the reason of a
+  refusal, as in `xian-tech-py`.
+- `listedAccounts` finds the listed addresses of a recovery phrase under all four
+  derivations of released wallets, and `oldPrivateKey` reads every exported form of a key.
+- `AccountVault.readCredential` finds the current keys of an account in its own master
+  backup or in the backup file of a whole wallet.
+- `stakingOverview` reads the staking of an account for a wallet: the validators to choose
+  from, what each stake is worth now, open rewards, and what is on its way out.
+  `stakingCalls` has the transactions, `stakingRoom` keeps the fees for taking out again,
+  `stakeToFetch` finds what is free, `chooseStakeAmount` checks a typed amount,
+  `stakingReview` says before signing what a step does and costs, and `validatorStatus`,
+  `leavingText` and `stakingRefusal` say the rest in words.
+- `describeTreasuryPayout` reads amount, token and recipient for `dao.pay` and
+  `dao.cancel_payout`, whose arguments only carry a number.
 
 ### Changed
 
@@ -91,6 +74,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   that decided ran out of chi and the proposal stayed open. A vote that does not
   decide pays 950 chi for it. With more than 13 validators or `hybrid` selection
   a deciding vote can still run out of chi: vote again.
+- `dao.pay` and `dao.cancel_payout` are never approved by a stored rule, and no rule can
+  be made for them (`isTreasuryPayoutCall`).
 
 ### Fixed
 
@@ -107,3 +92,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   It says to look into the wallet first, because the payment may have been sent.
 - A private payment that the node refuses no longer blocks private XIAN. Before,
   the wallet waited for it forever once another transaction had taken its place.
+- Accounts work on a strict network that lists the addresses of an old one. The SDK
+  did not know `enrollment_open` in the account policy of such a network, so nobody
+  could send there. New keys are created and signed only for a listed address.
+- `cancel_payout` of `dao` gets 40 chi more than its simulation
+  (`CANCEL_PAYOUT_CHI_MARGIN`). When two validators cancelled a treasury payout at
+  the same moment, the second call ran out of chi and the payout kept waiting.
