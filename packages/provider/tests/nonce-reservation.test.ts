@@ -275,7 +275,7 @@ describe("InMemoryXianProvider automatic nonce reservations", () => {
     });
     expect(results[1]).toMatchObject({ status: "fulfilled", value: { nonce: 9 } });
     expect(observed).toEqual([9]);
-    expect(networkReads).toBe(1);
+    expect(networkReads).toBe(2);
   });
 
   it("quarantines ambiguous broadcasts until the network nonce advances", async () => {

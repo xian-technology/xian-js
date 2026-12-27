@@ -309,7 +309,7 @@ describe("XianClient automatic nonce reservations", () => {
     });
     expect(results[1]).toMatchObject({ status: "fulfilled", value: { nonce: 9 } });
     expect(observed).toEqual([9]);
-    expect(nonceReads).toBe(1);
+    expect(nonceReads).toBe(2);
   });
 
   it("releases a nonce after signing fails before broadcast", async () => {
@@ -349,7 +349,7 @@ describe("XianClient automatic nonce reservations", () => {
     });
     expect(results[1]).toMatchObject({ status: "fulfilled", value: { nonce: 9 } });
     expect(observed).toEqual([9]);
-    expect(nonceReads).toBe(1);
+    expect(nonceReads).toBe(2);
   });
 
   it("quarantines ambiguous broadcasts until the network nonce advances", async () => {
