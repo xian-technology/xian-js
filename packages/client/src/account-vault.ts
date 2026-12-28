@@ -475,7 +475,7 @@ export class AccountVault {
       throw new Error("hybrid account state unavailable or transition pending");
     }
     if ((await this.readPolicy())?.version === 2)
-      throw new Error("hybrid authorization is required by this network");
+      throw new Error("This network doesn't accept the keys of this account. Nothing was sent. The home page of your wallet shows what to do.");
     if (this.account?.address === sender) throw new AccountError("not_here");
   }
   private async signUnlocked(

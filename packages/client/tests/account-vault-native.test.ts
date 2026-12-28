@@ -97,7 +97,7 @@ describe("the new account in a wallet", { timeout: 60_000 }, () => {
 
   it("leaves other accounts of the wallet alone", async () => {
     expect(await world.vault(account).upgradeStatus(legacy.address)).toEqual({ state: "unlisted" });
-    await expect(world.spend(world.vault(account), legacy.address)).rejects.toThrow(/required/);
+    await expect(world.spend(world.vault(account), legacy.address)).rejects.toThrow("Nothing was sent. The home page of your wallet shows what to do.");
     expect(await world.vault(account).reconcile(legacy.address)).toBe("missing-keys");
     world.policy = null;
     expect(await world.vault(account).reconcile(legacy.address)).toBe("legacy");

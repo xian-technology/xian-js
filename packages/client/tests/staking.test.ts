@@ -436,8 +436,7 @@ describe("a refusal", () => {
     ["AssertionError('Use bond_self.')", "own validator"],
     ["AssertionError('Not enough coins approved to send. You have 0 approved and are trying to spend 5')", "first step"],
     ["AssertionError('Not enough coins to send. You have 3 and are trying to spend 5')", "smaller amount"],
-    ["This transaction would fail: Closed.", "Choose another"],
-    ["hybrid authorization is required by this network", "Hybrid account keys"]
+    ["This transaction would fail: Closed.", "Choose another"]
   ])("%s says what to do", (message, words) => {
     expect(stakingRefusal(message)).toContain(words);
   });

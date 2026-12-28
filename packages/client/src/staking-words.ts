@@ -100,7 +100,6 @@ const REFUSALS: [reason: string, sentence: string][] = [
   ["Unbond time anchor pending.", NOT_YET],
   ["Unbond is still locked.", NOT_YET],
   ["Unbond already claimed.", "This is already in your wallet."],
-  ["hybrid authorization is required by this network", "This account has no keys for this network yet. Create them in Settings, Hybrid account keys."],
   ["Use bond_self.", "This is your own validator. Its stake is managed with the validator's tools, not here."]
 ];
 
