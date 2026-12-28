@@ -174,7 +174,7 @@ export function upgradeNotice(status: AccountUpgradeStatus): UpgradeNotice | nul
       return {
         title: "This account got its new keys elsewhere",
         note: "Open the backup file from there.",
-        text: "To use it here, open the backup file that was saved then. If it wasn't you, somebody else who has the old key was first, and only that person can use the account now."
+        text: "This account already has new keys. To use it here, open the backup file that was saved with them. If it wasn't you, somebody else who has the old key was first, and only that person can use the account now."
       };
   }
 }
