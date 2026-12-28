@@ -6,7 +6,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
-## 0.7.0 - 2026-12-25
+## 0.7.0 - 2026-12-28
 
 ### Breaking
 
