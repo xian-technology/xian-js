@@ -66,6 +66,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   derivations of released wallets, and `oldPrivateKey` reads every exported form of a key.
 - `AccountVault.readCredential` finds the current keys of an account in its own master
   backup or in the backup file of a whole wallet.
+- `loadXianDollars`, `loadDollarRate` and `formatFiat` show an amount of XIAN in one of 14
+  currencies: the price comes from a DEX pool, exchange rates from `api.frankfurter.dev`.
 - `stakingOverview` reads the staking of an account for a wallet: the validators to choose
   from, what each stake is worth now, open rewards, and what is on its way out.
   `stakingCalls` has the transactions, `stakingRoom` keeps the fees for taking out again,

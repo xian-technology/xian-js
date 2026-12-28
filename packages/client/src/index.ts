@@ -109,6 +109,7 @@ export type * from "./types.js";
 export { decodeSubmittedTransaction, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 
 export { NO_COMMAS, typeCommasAsPoints } from "./decimal-input.js";
+export { FIAT_CURRENCIES, FiatProblem, formatFiat, loadDollarRate, loadXianDollars, type FiatCurrency } from "./fiat.js";
 export { fixed, fixedValueText, type XianVmProfile } from "./numeric.js";
 
 export * from "./hybrid.js";
