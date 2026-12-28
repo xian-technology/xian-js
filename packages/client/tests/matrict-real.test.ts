@@ -137,6 +137,7 @@ it.runIf(process.env.XIAN_MATRICT_PROOF_TEST === "1" || Boolean(publicDir))("use
   commit(bytes);
   const restored = await api({ op: "sync", backup: to, history });
   expect(restored.balance).toBe("201");
+  expect(restored.spendable).toBe("201");
   expect(restored.note_count).toBe(2);
   const payout = "cd".repeat(32);
   const withdrawal = await api({

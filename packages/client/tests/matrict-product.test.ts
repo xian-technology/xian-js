@@ -482,6 +482,12 @@ describe("private product network profile and offline restoration", () => {
     delete saved()!.pending;
     await expect(instance.run({ action: "configure", file: JSON.stringify({ ...moved, pool_id: "d".repeat(64) }) })).rejects.toThrow(/different pool/);
   });
+  it("stays with the pool of a pending payment also before there is a private wallet", async () => {
+    const pending = { hash: "A".repeat(64), wire: "wire" };
+    const { instance, history } = app({ read: async () => ({ network: "local", pin, backup: null, pending }) as StoredPrivateProfile });
+    await expect(instance.run({ action: "configure", file: JSON.stringify({ ...pin, pool_id: "d".repeat(64) }) })).rejects.toThrow(/different pool/);
+    expect(history).not.toHaveBeenCalled();
+  });
   it("reads the pool allowance of the current payer from the verified node only", async () => {
     const funds = vi.fn(async () => ({ balance: "5", allowance: "3" }));
     const feeCap = vi.fn(async () => 200_000);
