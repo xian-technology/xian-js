@@ -89,7 +89,7 @@ const submission = await wallet.sendCall(
     chainId: await wallet.getChainId(),
     contract: "currency",
     function: "transfer",
-    kwargs: { to: "bob", amount: 5 },
+    kwargs: { to: recipientAddress, amount: 5 },
   },
   { mode: "checktx", waitForTx: true },
 );

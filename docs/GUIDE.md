@@ -64,7 +64,7 @@ Submit a direct transaction with automatic chi estimation:
 ```ts
 const submission = await client.token("currency").transfer({
   signer,
-  to: "bob",
+  to: process.env.XIAN_RECIPIENT!,
   amount: 5,
   mode: "checktx",
   waitForTx: true,
@@ -277,7 +277,7 @@ const prepared = await wallet.prepareTransaction({
   chainId,
   contract: "currency",
   function: "transfer",
-  kwargs: { to: "bob", amount: 5 },
+  kwargs: { to: recipientAddress, amount: 5 },
 });
 const signed = await wallet.signTransaction(prepared);
 const sent = await wallet.sendTransaction(prepared, {
@@ -308,7 +308,7 @@ const submission = await wallet.sendCall(
     chainId,
     contract: "currency",
     function: "transfer",
-    kwargs: { to: "bob", amount: 5 },
+    kwargs: { to: recipientAddress, amount: 5 },
   },
   { mode: "checktx", waitForTx: true },
 );
