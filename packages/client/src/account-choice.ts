@@ -12,8 +12,14 @@ export type ShownAccount =
 
 /** The words for it, the same in all wallets. */
 export const ACCOUNT_TEXT = {
-  /** Before the wallet ever reached the network. */
+  /** For a private key without a phrase, before the wallet ever reached the network. */
   waiting: "Your address appears here as soon as the wallet has reached the network once.",
+  /** Next to the address of a wallet that has not met the network yet. */
+  unchecked: "The network has not confirmed this address yet. You can share it. The wallet checks it as soon as it reaches the network.",
+  /** Next to an address that was in use before, while the network can't be asked about it. */
+  unreachable: "The network cannot be reached, so your address is not checked. Check it again before you get paid if you changed its keys on another device.",
+  /** For a site or a signature: they need an address that the network has confirmed. */
+  unmet: "The wallet has not reached this network yet. Try again as soon as it is connected.",
   /** For the kind `none`. */
   none: "This key has no XIAN on this network, and its address can't be used here. Add a new account: it is free and ready at once.",
   /** A node says something else about the accounts of a network than was learned before. */

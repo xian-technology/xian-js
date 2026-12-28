@@ -60,27 +60,19 @@ function activeChain(wallet: WalletAccounts): string | undefined {
   return preset?.chainId ?? (last?.rpcUrl === preset?.rpcUrl ? last?.chainId : undefined);
 }
 
-const unknownStrict = (): KnownChain => ({ strict: true, old: [], shown: {}, searched: false });
-
-function knownChain(wallet: WalletAccounts): KnownChain | undefined {
-  const known = wallet.knownChains?.[activeChain(wallet) ?? ""];
-  // Nobody can have listed the keys of a phrase that was just made, so what the network's entry says is enough.
-  const certain = activePreset(wallet)?.strictAccounts && wallet.phraseIsNew && wallet.accounts?.every(({ newAccount }) => newAccount);
-  return known ?? (certain ? unknownStrict() : undefined);
-}
+const knownChain = (wallet: WalletAccounts): KnownChain | undefined => wallet.knownChains?.[activeChain(wallet) ?? ""];
 
 interface Address { address: string; secret: string }
 
 /** The addresses of an account on a chain, the one to show first. */
 function addressesOn(chain: KnownChain | undefined, account: StoredWalletAccount): Address[] {
-  if (!chain) return [];
+  const own = account.newAccount;
+  const fresh = own ? [{ address: own.address, secret: own.encryptedSeed }] : [];
+  // Before the first contact: the new address needs nobody's leave, an old one might be of no use.
+  if (!chain) return fresh;
   const old = { address: account.publicKey, secret: account.encryptedPrivateKey };
   if (!chain.strict) return [old];
-  const own = account.newAccount;
-  const usable = [
-    ...(chain.old.includes(old.address) ? [old] : []),
-    ...(own ? [{ address: own.address, secret: own.encryptedSeed }] : [])
-  ];
+  const usable = [...(chain.old.includes(old.address) ? [old] : []), ...fresh];
   const shown = chain.shown[account.index];
   return usable.sort((a, b) => Number(b.address === shown) - Number(a.address === shown));
 }
@@ -103,6 +95,13 @@ export function missingAddressText(wallet: WalletAccounts): string | null {
   if (wallet.publicKey) return null;
   return knownChain(wallet) ? ACCOUNT_TEXT.none : ACCOUNT_TEXT.waiting;
 }
+
+/**
+ * Why sites and signatures can't use the address yet, or null. The holder sees it earlier: until the
+ * wallet has met the network, `publicKey` is the new address, and an old network would use another one.
+ */
+export const uncheckedAddressText = (wallet: WalletAccounts): string | null =>
+  knownChain(wallet) ? missingAddressText(wallet) : ACCOUNT_TEXT.unmet;
 
 function accountToUse({ accounts = [], activeAccountIndex = 0 }: WalletAccounts, index = activeAccountIndex): StoredWalletAccount {
   const account = accounts.find((entry) => entry.index === index) ?? accounts[0];
@@ -258,6 +257,14 @@ async function usableAddresses({ client, chainId, vault }: NetworkQuestion, unsu
 
 const withDerived = (accounts: StoredWalletAccount[], derived: NetworkFacts["derived"]): StoredWalletAccount[] =>
   accounts.map((account) => account.newAccount === undefined && account.index in derived ? { ...account, newAccount: derived[account.index] } : account);
+
+/** The new accounts that earlier versions of the wallet did not store, for `withNewAccounts`. It needs no network. */
+export async function missingNewAccounts({ wallet: { accounts = [] }, phraseSeed, encrypt }: Pick<NetworkQuestion, "wallet" | "phraseSeed" | "encrypt">): Promise<NetworkFacts["derived"]> {
+  return accounts.some(({ newAccount }) => newAccount === undefined) ? deriveMissing(accounts, await phraseSeed(), encrypt) : {};
+}
+
+export const withNewAccounts = <W extends WalletAccounts>(wallet: W, derived: NetworkFacts["derived"]): W =>
+  withShownAddress({ ...wallet, accounts: withDerived(wallet.accounts ?? [], derived) });
 
 /** Looks for accounts of the phrase that the wallet doesn't have. */
 async function searchPhrase({ client, encrypt }: NetworkQuestion, seed: Uint8Array, accounts: StoredWalletAccount[]): Promise<Pick<NetworkFacts, "listed" | "used" | "searched">> {

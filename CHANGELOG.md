@@ -6,6 +6,18 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Added
+
+- `missingNewAccounts` and `withNewAccounts` give the accounts of a wallet from an earlier
+  version their new addresses, without a network.
+- `uncheckedAddressText` says whether the network has confirmed the address yet, for sites and
+  signatures.
+
+### Changed
+
+- An account from a recovery phrase has its new address before the wallet has ever reached the
+  network. `publicKey` was empty until then. An account that is only a private key still waits.
+
 ## 0.7.0 - 2026-12-28
 
 ### Breaking

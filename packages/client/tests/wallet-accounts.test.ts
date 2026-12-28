@@ -6,7 +6,7 @@ import type { AccountVaultState } from "../src/account-vault.js";
 import { publicKeyFromPrivateKey } from "../src/ed25519.js";
 import { oldPhraseKeys } from "../src/old-accounts.js";
 import {
-  accountWith, askNetwork, missingAddressText, nextAccount, parseKnownChains, parseLastChains, shownAccounts, withNetworkFacts, withShownAddress, withUsableAddress,
+  accountWith, askNetwork, missingAddressText, missingNewAccounts, nextAccount, parseKnownChains, parseLastChains, shownAccounts, uncheckedAddressText, withNetworkFacts, withNewAccounts, withShownAddress, withUsableAddress,
   type WalletAccounts
 } from "../src/wallet-accounts.js";
 
@@ -73,17 +73,39 @@ const rawWallet = (): WalletAccounts => ({
 });
 
 describe("the address of an account", { timeout: 60_000 }, () => {
-  it("appears after the first contact, and not before", async () => {
-    expect(world.wallet.publicKey).toBe("");
-    expect(missingAddressText(world.wallet)).toBe(ACCOUNT_TEXT.waiting);
-    expect(world.list()).toEqual([["Account 1", undefined]]);
+  it("is the new one before any contact, and stays when a strict network answers", async () => {
     world.down = true;
+    const [address, secret] = [NEW(0), `locked:${XianAccount.fromPhrase(PHRASE).masterSeed}`];
+    expect([world.wallet.publicKey, world.wallet.encryptedPrivateKey]).toEqual([address, secret]);
+    expect(missingAddressText(world.wallet)).toBeNull();
+    expect(uncheckedAddressText(world.wallet)).toBe(ACCOUNT_TEXT.unmet);
+    await world.add();
+    expect(world.list()).toEqual([["Account 1", NEW(0)], ["Account 2", NEW(1)]]);
     await expect(world.look()).rejects.toThrow("offline");
     world.down = false;
+    world.balances = { [NEW(1)]: "5" };
+    const before = world.list();
     await world.look();
-    expect(world.wallet.publicKey).toBe(NEW(0));
-    expect(world.wallet.encryptedPrivateKey).toBe(`locked:${XianAccount.fromPhrase(PHRASE).masterSeed}`);
-    expect(missingAddressText(world.wallet)).toBeNull();
+    expect(world.wallet.publicKey).toBe(NEW(1));
+    expect(world.list()).toEqual(before);
+    expect(uncheckedAddressText(world.wallet)).toBeNull();
+  });
+
+  it("is found without a network in a wallet of an earlier version", async () => {
+    const { newAccount: _new, ...stored } = world.wallet.accounts![0]!;
+    const earlier = withShownAddress({ ...empty, accounts: [stored] });
+    expect(missingAddressText(earlier)).toBe(ACCOUNT_TEXT.waiting);
+    const wallet = withNewAccounts(earlier, await missingNewAccounts({ wallet: earlier, phraseSeed: async () => SEED, encrypt }));
+    expect(wallet).toEqual(world.wallet);
+    // The phrase is not opened again.
+    expect(await missingNewAccounts({ wallet, phraseSeed: async () => { throw new Error("not needed"); }, encrypt })).toEqual({});
+  });
+
+  it("waits for the first contact if the account is only a private key", async () => {
+    const raw = withShownAddress(rawWallet());
+    const wallet = withNewAccounts(raw, await missingNewAccounts({ wallet: raw, phraseSeed: async () => null, encrypt }));
+    expect([wallet.publicKey, missingAddressText(wallet)]).toEqual(["", ACCOUNT_TEXT.waiting]);
+    expect(shownAccounts(wallet)).toEqual([{ index: 0, name: "Account 1" }]);
   });
 
   it("follows the network and needs no node for a network that is known", async () => {
@@ -103,7 +125,7 @@ describe("the address of an account", { timeout: 60_000 }, () => {
     expect(world.wallet.publicKey).toBe(OLD(0));
     // Another node for this network says nothing about the chain until it answered.
     const moved = NODES.map((preset) => preset.id === "one" ? { ...preset, rpcUrl: "http://other" } : preset);
-    expect(withShownAddress({ ...world.wallet, networkPresets: moved }).publicKey).toBe("");
+    expect(withShownAddress({ ...world.wallet, networkPresets: moved }).publicKey).toBe(NEW(0));
   });
 
   it("stays on a chain that was strict once, whatever a node says later", async () => {
@@ -156,18 +178,10 @@ describe("the address of an account", { timeout: 60_000 }, () => {
     expect(world.list()).toEqual([["Account 1", OLD(0)], ["Account 1 (new)", NEW(0)]]);
   });
 
-  it("can come from the entry of the network, for a phrase that was just made", async () => {
-    const stated = [{ ...NODES[1]!, id: "one", strictAccounts: true }];
-    const own = { ...world.wallet, networkPresets: stated };
-    expect(withShownAddress(own).publicKey).toBe("");
-    world.wallet = withShownAddress({ ...own, phraseIsNew: true });
-    expect(world.wallet.publicKey).toBe(NEW(0));
-    expect(await world.look()).toBe(true); // the node denies it
-    expect(world.wallet.publicKey).toBe(NEW(0));
-    // For an imported phrase, nobody has said yet whether its old address is listed.
-    world.wallet = own;
+  it("stays the new one if a node denies what the entry of the network says", async () => {
+    world.wallet = { ...world.wallet, networkPresets: [{ ...NODES[1]!, id: "one", strictAccounts: true }] };
     expect(await world.look()).toBe(true);
-    expect([world.wallet.publicKey, missingAddressText(world.wallet)]).toEqual(["", ACCOUNT_TEXT.waiting]);
+    expect([world.wallet.publicKey, missingAddressText(world.wallet)]).toEqual([NEW(0), null]);
   });
 });
 
