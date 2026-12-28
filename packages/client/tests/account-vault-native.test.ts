@@ -153,6 +153,13 @@ describe("what wallets of today have stored", { timeout: 60_000 }, () => {
     await expect(world.vault().importActive(active)).rejects.toThrow(/not the current keys/);
   });
 
+  it("sends with a file of such an account that names no policy, and notes the policy", async () => {
+    const { policy_version: _, ...unmarked } = account.onChain(CHAIN).backup;
+    await world.vault().importActive(unmarked);
+    expect((await world.spend(world.vault())).metadata.auth!.scheme).toBe(OPENING_SCHEME);
+    expect(world.saved!.active).toEqual([account.onChain(CHAIN).backup]);
+  });
+
   it("finds the keys of such an account in the backup of a whole wallet", async () => {
     const opened: AccountVaultState = { version: 1, active: [active], pending: [] };
     expect(canonicalAccountJson(await world.vault().credentialIn(opened, "active", old.sender))).toBe(canonicalAccountJson(active));
