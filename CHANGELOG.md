@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+## 0.7.1 - 2026-12-28
+
 ### Added
 
 - `missingNewAccounts` and `withNewAccounts` give the accounts of a wallet from an earlier
