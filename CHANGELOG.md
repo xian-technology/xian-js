@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-29
+
 ### Added
 
 - `appsOverview`, `XIAN_APPS` and `APPS_TEXT` hold what the Apps page of a wallet shows: the
