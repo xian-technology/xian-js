@@ -4,9 +4,10 @@
  * An account of an old network needs new keys, on a strict network that lists its address
  * (`…Upgrade`). An account of a recovery phrase can get other keys than those of its phrase,
  * for a holder who fears that somebody else saw it (`…KeyChange`). The phrase holds the
- * authority for that itself, so nobody is asked for an old backup file.
+ * authority for that itself, so nobody is asked for an old backup file. An account whose keys
+ * are in a file can change them as often as its holder wants, each time with the file from before.
  *
- * The network accepts each of them once per address. The transaction names the new keys, and
+ * The network accepts each of them once per set of keys. The transaction names the new keys, and
  * from then on the old key or phrase can do nothing, so whoever loses the new keys afterwards loses the account.
  * The keys are therefore in the vault, and in a backup file that was opened again, before
  * anything is signed. Everything can stop at any point and goes on with the same keys:
@@ -63,14 +64,16 @@ export interface NewKeysOpen {
   keys: "none" | "created" | "saved";
 }
 
-/** Other keys for an account of the phrase. Its address stays. */
+/** Other keys for an account. Its address stays. */
 export type KeyChangeStatus =
-  /** Not an account of the phrase in this wallet, or a network that doesn't have such accounts. */
+  /** Neither the phrase of this wallet nor a file it opened has the keys, or the network can't change them. */
   | { state: "not_from_phrase" }
   /** It never sent anything, so the network has no keys of it that could be replaced. */
   | { state: "unused" }
-  /** It has other keys than those of the phrase, and this vault has them. */
-  | { state: "changed" }
+  /** It has other keys than those of the phrase, and this vault has them. `again` with the file from then. */
+  | { state: "changed"; again: NewKeysOpen }
+  /** It never belonged to the phrase. This vault has its keys from a file, which can change them. */
+  | { state: "from_file"; again: NewKeysOpen }
   /** It has other keys that this vault does not have. */
   | { state: "replaced" }
   | { state: "sent" }
@@ -79,7 +82,7 @@ export type KeyChangeStatus =
 export type UpgradeErrorCode =
   | "not_from_phrase" | "unused"
   | "not_available" | "closed" | "not_listed" | "balance_too_low" | "already_upgraded"
-  | "backup_missing" | "price_changed" | "refused" | "failed";
+  | "backup_missing" | "old_file_missing" | "price_changed" | "refused" | "failed";
 
 /** Why the upgrade can't go on, in words for the holder. */
 export class UpgradeError extends XianClientError {
@@ -101,7 +104,9 @@ export const KEY_CHANGE_TEXT = {
     "If somebody may have seen your recovery phrase, create a new wallet and send everything there.",
   changed: "This account has other keys now. The recovery phrase alone doesn't open it anymore, so keep the backup file and its password. " +
     "With them you get the account back in every wallet, and you can change its keys again.",
-  notFromPhrase: "Only an account that comes from your recovery phrase can get other keys here. For another one you need its backup file."
+  fromFile: "If somebody may have seen the backup file of this account and its password, give the account other keys. Its address stays the same.",
+  oldFile: "This file doesn't have the current keys of the account. Choose the backup file from before, not the one you just saved.",
+  notFromPhrase: "The keys of this account can't be changed here. Either the network doesn't offer it, or this wallet doesn't have the account's backup file."
 } as const;
 
 /** What an account that can't get new keys now is told. */
@@ -113,8 +118,10 @@ export function upgradeRefusal(status: AccountUpgradeStatus | KeyChangeStatus): 
       return new UpgradeError("unused", KEY_CHANGE_TEXT.unused);
     case "none":
       return new UpgradeError("not_available", "This network has no list of old accounts, so there is nothing to do.");
-    case "done":
     case "changed":
+    case "from_file":
+      return upgradeRefusal(status.again);
+    case "done":
       return new UpgradeError("already_upgraded", "This account already got its new keys.");
     case "elsewhere":
     case "replaced":
@@ -224,10 +231,10 @@ export class AccountUpgradeVault extends AccountVault {
     return exclusive(this.store, () => this.keyChangeUnlocked(sender));
   }
 
-  /** The master of the other keys, for its backup file. The same one until the network has it. */
+  /** The master of the other keys, for its backup file. The same one until the network has it, then the next. */
   prepareKeyChange(sender: string): Promise<AccountMasterBackup> {
-    // The keys of a phrase have epoch 0.
-    return exclusive(this.store, async () => this.prepare(sender, await this.keyChangeUnlocked(sender), 1));
+    return exclusive(this.store, async () =>
+      this.prepare(sender, await this.keyChangeUnlocked(sender), Number((await this.record(sender))?.epoch ?? 0) + 1));
   }
 
   /** Opens the master backup file that the holder saved, and takes note of it. */
@@ -238,10 +245,19 @@ export class AccountUpgradeVault extends AccountVault {
     return exclusive(this.store, () => this.confirm(sender, master));
   }
 
-  /** Signs with the authority of the phrase and sends, for the cost that the holder saw. */
-  sendKeyChange(sender: string, cost: string): Promise<void> {
-    return exclusive(this.store, async () => this.send(sender, await this.keyChangeUnlocked(sender), cost, "rotate",
-      (chain) => accountBackupFromMaster(this.account!.master(chain), "recovery")));
+  /**
+   * Signs with the authority of the phrase and sends, for the cost that the holder saw. Once the
+   * phrase has none anymore, `old` is that of the backup file from before.
+   */
+  sendKeyChange(sender: string, cost: string, old?: AccountBackup): Promise<void> {
+    return exclusive(this.store, async () => {
+      const status = await this.keyChangeUnlocked(sender);
+      await this.send(sender, status, cost, "rotate", async (chain) => {
+        if (status.state === "open") return accountBackupFromMaster(this.account!.master(chain), "recovery");
+        if (old && same(old.record, await this.record(sender))) return old;
+        throw new UpgradeError("old_file_missing", KEY_CHANGE_TEXT.oldFile);
+      });
+    });
   }
 
   private async prepare(sender: string, status: AccountUpgradeStatus | KeyChangeStatus, epoch: number): Promise<AccountMasterBackup> {
@@ -264,23 +280,25 @@ export class AccountUpgradeVault extends AccountVault {
   }
 
   private async send(sender: string, status: AccountUpgradeStatus | KeyChangeStatus, cost: string,
-    operation: "enroll" | "rotate", authority: (chain: string) => string | AccountBackup): Promise<void> {
-    if (["sent", "done", "changed"].includes(status.state)) return;
+    operation: "enroll" | "rotate", authority: (chain: string) => string | AccountBackup | Promise<AccountBackup>): Promise<void> {
+    const open = "again" in status ? status.again : status;
+    // Changed, and no other keys were made since: this is the change that already ran.
+    if (["sent", "done"].includes(status.state) || (open !== status && open.state === "open" && open.keys === "none")) return;
     const refusal = upgradeRefusal(status);
     if (refusal) throw refusal;
-    if (status.state !== "open" || status.keys !== "saved")
+    if (open.state !== "open" || open.keys !== "saved")
       throw new UpgradeError("backup_missing", "Save the backup file and open it once before you go on.");
-    if (status.cost !== cost)
-      throw new UpgradeError("price_changed", `The cost changed to ${status.cost} XIAN. Nothing was sent.`);
+    if (open.cost !== cost)
+      throw new UpgradeError("price_changed", `The cost changed to ${open.cost} XIAN. Nothing was sent.`);
     const chain = await this.client.getChainId();
     const { master } = keysOf(await this.state(), chain, sender)!;
-    await this.broadcast(sender, await this.signTransition(new SavedKeysDraft(master), operation, authority(chain)));
+    await this.broadcast(sender, await this.signTransition(new SavedKeysDraft(master), operation, await authority(chain)));
   }
 
   /** Sends the saved transaction again, unless it already ran. */
   resendUpgrade(sender: string): Promise<void> {
     return exclusive(this.store, async () => {
-      if ((await this.statusUnlocked(sender)).state !== "sent") return;
+      if (await this.reconcileUnlocked(sender) !== "pending") return;
       const chain = await this.client.getChainId();
       const { transaction } = (await this.state()).pending.find((p) => matches(p.candidate, chain, sender))!;
       const receipt = await this.client.getTx(prepareTransaction(transaction).txHash).catch(() => null);
@@ -322,13 +340,19 @@ export class AccountUpgradeVault extends AccountVault {
 
   private async keyChangeUnlocked(sender: string): Promise<KeyChangeStatus> {
     const policy = await this.readPolicy();
-    if (this.account?.address !== sender || policy?.version !== 2) return { state: "not_from_phrase" };
-    const keys = await this.reconcileUnlocked(sender), record = await this.record(sender);
-    if (record && !same(record, this.account.record))
-      // They may have come after the look above, and may be this wallet's own.
-      return { state: await this.reconcileUnlocked(sender) === "active" ? "changed" : "replaced" };
+    if (policy?.version !== 2) return { state: "not_from_phrase" };
+    const own = this.account?.address === sender ? this.account : null;
+    let keys = await this.reconcileUnlocked(sender);
+    const record = await this.record(sender);
+    // Other keys may have come after the look above, and may be this wallet's own.
+    if (record && !(own && same(record, own.record))) {
+      keys = await this.reconcileUnlocked(sender);
+      if (keys === "active") return { state: own ? "changed" : "from_file", again: await this.open(policy, sender) };
+      if (keys !== "pending") return { state: own ? "replaced" : "not_from_phrase" };
+    }
     if (keys === "pending") return { state: "sent" };
-    return record ? this.open(policy, sender) : { state: "unused" };
+    if (record) return this.open(policy, sender);
+    return { state: own || keys === "active" ? "unused" : "not_from_phrase" };
   }
 
   /** Nothing was sent yet: what the holder has to do, or why it is too late. */

@@ -221,6 +221,9 @@ The same vault guides a wallet through it, for the `XianAccount` that it got as 
 3. `confirmKeyChange(address, file, password)` opens that file and compares it.
 4. `sendKeyChange(address, cost)` signs and sends once. `resendUpgrade(address)` repeats it.
 
+An account whose keys are in a file (`from_file`), or were changed before (`changed`), carries the
+same steps in `again`. The last one needs the file from before: `sendKeyChange(address, cost, old)`.
+
 Until the network decided, the vault signs nothing else for this account. Afterwards it signs with
 the new keys. Another wallet with the same words sees `replaced`, and
 `openFile(address, file, password, openWallet)` takes the keys from the file. `KEY_CHANGE_TEXT` has the

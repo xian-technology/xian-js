@@ -14,6 +14,14 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   apps for `xian-mainnet-1`. An app without an address on a network is not shown there.
 - `appRuleText` says in words what an app may do without asking.
 - `activeChain` gives the chain ID of the network in use, also while the node is away.
+- `sendKeyChange` takes the backup file from before as a third argument. So an account whose
+  keys are in a file gets other keys too, and an account can change them again.
+
+### Changed
+
+- `keyChangeStatus` answers `from_file` for an account whose keys are in a file. `from_file` and
+  `changed` carry the next change in `again`.
+- `resendUpgrade` also works on networks without a list of old accounts.
 
 ## 0.7.1 - 2026-12-28
 

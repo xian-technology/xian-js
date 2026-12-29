@@ -54,7 +54,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     expect(await world.vault.upgradeStatus(me)).toEqual({ state: "sent" });
 
     world.commit();
-    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+    expect(await world.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
     expect(await world.vault.upgradeStatus(me)).toEqual({ state: "done" });
     const spent = await world.vault.sign(spend, own);
     expect(signedBy(spent, master.record)).toBe(true);
@@ -74,7 +74,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     await expect(phone.vault.prepareKeyChange(me)).rejects.toEqual(refused("already_upgraded"));
     expect(phone.saved).toBeNull();
     await phone.vault.importActive(await readAccountCredential(file, PASSWORD, "active"));
-    expect(await phone.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+    expect(await phone.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
     expect(signedBy(await phone.vault.sign(spend, own), world.record as AccountRecord)).toBe(true);
     // The other accounts of the phrase have keys of their own.
     Object.assign(phone, { own: second, record: second.record });
@@ -143,7 +143,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     await world.vault.resendUpgrade(me);
     await world.vault.sendKeyChange(me, "8.192");
     expect(world.sent).toHaveLength(2);
-    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+    expect(await world.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
   });
 
   it.each(["refused at once", "refused later", "failed in a block"])("are signed again as they are if the transaction was %s", async (how) => {
@@ -165,7 +165,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     await world.vault.sendKeyChange(me, "8.192");
     expect(world.sent.at(-1)!.payload).toEqual({ ...world.sent[0]!.payload, nonce: 4 });
     world.commit(world.sent[0]); // whichever of the two the network took
-    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+    expect(await world.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
   });
 
   it.each([1, 2, 3])("are never taken for those of somebody else, with a block after read %i", async (reads) => {
@@ -174,7 +174,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     const { record } = world.sent[0]!.payload.kwargs;
     Object.defineProperty(world, "record", { get: () => reads-- > 0 ? own.record : record });
     expect((await world.vault.keyChangeStatus(me)).state).toMatch(/^(sent|changed)$/);
-    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+    expect(await world.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
   });
 
   it("keep the account still while the network decides: no payment and no second change", async () => {
@@ -197,7 +197,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     await expect(world.vault.sendKeyChange(me, "8.192")).rejects.toThrow("The keys of this account were changed, but not by this wallet.");
     expect(world.sent).toHaveLength(1);
     await world.vault.importActive(accountBackupFromMaster(rival, "active"));
-    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+    expect(await world.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
     expect(signedBy(await world.vault.sign(spend, own), rival.record)).toBe(true);
     // The next change is one with the file, and the lost attempt is not in its way.
     const next = await world.vault.begin(me, "rotate");
@@ -228,7 +228,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
       await world.vault.keyChangeStatus(me);
     }
     world.record = record;
-    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+    expect(await world.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
   });
 
   it("go on in another wallet from its full backup, made before or while they were sent", async () => {
@@ -240,7 +240,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     for (const state of [before, during] as Array<AccountVaultState | null>) {
       const phone = phraseWallet(world.record as AccountRecord);
       phone.saved = state;
-      expect(await phone.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+      expect(await phone.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
     }
   });
 
@@ -269,7 +269,7 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     await expect(phone.vault.openFile(second.address, file, PASSWORD, open)).rejects.toThrow("This file belongs to another account.");
     expect(phone.saved).toBeNull();
     await phone.vault.openFile(me, file, PASSWORD, open);
-    expect(await phone.vault.keyChangeStatus(me)).toEqual({ state: "changed" });
+    expect(await phone.vault.keyChangeStatus(me)).toMatchObject({ state: "changed" });
   });
 
   it("have words that say what they do and what they don't", () => {
@@ -280,6 +280,63 @@ describe("other keys for an account of the phrase", { timeout: 60_000 }, () => {
     expect(changed).toMatch(/backup file/);
     expect(upgradeNotice({ state: "replaced" })!.text).toMatch(/If it wasn't you/);
     expect(Object.values(KEY_CHANGE_TEXT).join(" ")).not.toMatch(/rotat|ML-DSA|policy|legacy|hybrid|epoch|master/i);
+  });
+});
+
+describe("other keys for an account whose keys are in a file", { timeout: 60_000 }, () => {
+  const nothing = { cost: "8.192", balance: "100.5", missing: null, left: "92.308", keys: "none" };
+  const next = async (address: string) => {
+    const file = await exportAccountMaster(await world.vault.prepareKeyChange(address), PASSWORD);
+    await world.vault.confirmKeyChange(address, file, PASSWORD);
+    return file;
+  };
+
+  it("come after the first change with the file from then, once, and only with that file", async () => {
+    const first = await saved(world);
+    await world.vault.sendKeyChange(me, "8.192");
+    world.commit();
+    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "changed", again: { state: "open", ...nothing } });
+    const second = await next(me);
+    expect(await world.vault.keyChangeStatus(me)).toMatchObject({ state: "changed", again: { keys: "saved" } });
+    const authority = (file: string) => readAccountCredential(file, PASSWORD, "recovery");
+    await expect(world.vault.sendKeyChange(me, "8.192")).rejects.toEqual(refused("old_file_missing"));
+    await expect(world.vault.sendKeyChange(me, "8.192", await authority(second))).rejects.toEqual(refused("old_file_missing"));
+    expect(world.sent).toHaveLength(1);
+    await world.vault.sendKeyChange(me, "8.192", await authority(first));
+    expect(world.sent.at(-1)!.payload).toMatchObject({ sender: me, function: "rotate", kwargs: { record: { epoch: 2 } } });
+    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "sent" });
+    world.commit(world.sent.at(-1));
+    expect(await world.vault.keyChangeStatus(me)).toEqual({ state: "changed", again: { state: "open", ...nothing } });
+    await world.vault.sendKeyChange(me, "8.192", await authority(first));
+    expect(world.sent).toHaveLength(2);
+    expect(signedBy(await world.vault.sign(spend, own), (await importAccountMaster(second, PASSWORD)).record)).toBe(true);
+  });
+
+  it.each([true, false])("work for an account without a phrase, on a network with a list of old accounts: %s", async (lists_accounts) => {
+    const master = createAccountMaster(CHAIN, OLD_ADDRESS, 0, "31".repeat(32), 2);
+    world = new World();
+    Object.assign(world, { record: master.record, policy: { version: 2, transition_chi: 4096, ...(lists_accounts ? { enrollment_open: true } : {}) } });
+    expect(await world.vault.keyChangeStatus(OLD_ADDRESS)).toEqual({ state: "not_from_phrase" });
+    await world.vault.importActive(accountBackupFromMaster(master, "active"));
+    expect(await world.vault.keyChangeStatus(OLD_ADDRESS)).toEqual({ state: "from_file", again: { state: "open", ...nothing } });
+    await next(OLD_ADDRESS);
+    await world.vault.sendKeyChange(OLD_ADDRESS, "8.192", accountBackupFromMaster(master, "recovery"));
+    await world.vault.resendUpgrade(OLD_ADDRESS);
+    expect(world.sent).toHaveLength(2);
+    expect(world.sent[1]).toEqual(world.sent[0]);
+    world.commit();
+    expect(await world.vault.keyChangeStatus(OLD_ADDRESS)).toMatchObject({ state: "from_file", again: { keys: "none" } });
+  });
+
+  it("can't be paid without the money, and wait for a first transaction as well", async () => {
+    const account = createAccountMaster(CHAIN, undefined, 0, undefined, 2);
+    world = new World();
+    Object.assign(world, { record: account.record, balance: 3 });
+    await world.vault.importActive(accountBackupFromMaster(account, "active"));
+    expect(await world.vault.keyChangeStatus(account.sender)).toMatchObject({ again: { missing: "5.192" } });
+    await expect(world.vault.prepareKeyChange(account.sender)).rejects.toEqual(refused("balance_too_low"));
+    world.record = null;
+    expect(await world.vault.keyChangeStatus(account.sender)).toEqual({ state: "unused" });
   });
 });
 
