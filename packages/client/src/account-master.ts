@@ -10,7 +10,7 @@ import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { gcm } from "@noble/ciphers/aes.js";
 import { bytesToHex as hex, utf8ToBytes as utf8, decodeRuntime } from "./encoding.js";
-import { AccountTransitionDraft, HybridAccountSigner, accountAddress, canonicalAccountJson, decryptAccountBackup,
+import { AccountTransitionDraft, HybridAccountSigner, accountAddress, canonicalAccountJson, checkKeysOnce, decryptAccountBackup,
   parseAccountRecord, parsePolicyVersion, type AccountBackup, type AccountKeyRole,
   type AccountRecord } from "./hybrid.js";
 import type { XianAccountNetwork, XianSignedTransaction, XianSigner, XianTxPayload, XianUnsignedTransaction } from "./types.js";
@@ -78,9 +78,11 @@ export function parseAccountMaster(value: unknown): AccountMasterBackup {
     ...(value && typeof value === "object" && Object.hasOwn(value, "policy_version") ? ["policy_version"] : [])]);
   if (!([1, 2, 3] as unknown[]).includes(value.version) || value.kind !== "xian-account-master") throw new Error("unsupported master backup");
   const version = value.version as AccountMasterVersion, record = parseAccountRecord(value.record);
-  const derived = material(value.chain_id as string, value.sender as string, record.epoch, value.master_seed as string, version);
-  if (canonicalAccountJson(derived.record) !== canonicalAccountJson(record) || derived.active.sender !== value.sender)
-    throw new Error("master does not match account keys");
+  checkKeysOnce(value, () => {
+    const derived = material(value.chain_id as string, value.sender as string, record.epoch, value.master_seed as string, version);
+    if (canonicalAccountJson(derived.record) !== canonicalAccountJson(record) || derived.active.sender !== value.sender)
+      throw new Error("master does not match account keys");
+  });
   return { version, kind: "xian-account-master", chain_id: value.chain_id as string,
     sender: value.sender as string, record, master_seed: value.master_seed as string,
     ...(Object.hasOwn(value, "policy_version") ? {policy_version: parsePolicyVersion(value.policy_version)} : {}) };

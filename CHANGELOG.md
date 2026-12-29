@@ -22,6 +22,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 - `keyChangeStatus` answers `from_file` for an account whose keys are in a file. `from_file` and
   `changed` carry the next change in `again`.
 - `resendUpgrade` also works on networks without a list of old accounts.
+- Keys that were checked once are not checked again as long as nothing about them changed. A phone
+  needed a third of a second for each check, and a key change repeated it dozens of times.
 
 ## 0.7.1 - 2026-12-28
 

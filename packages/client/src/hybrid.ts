@@ -332,6 +332,32 @@ export function parseAccountPolicy(value: unknown): AccountPolicy | null {
   };
 }
 
+function checkBackupKeys(secret: HybridSecretKeys, keys: HybridPublicKeys): void {
+  checkSecret(secret, keys);
+  // Public-key derivation ignores cached fields in an expanded ML-DSA secret.
+  // A usable backup must also produce a valid signature (not just the same pk).
+  const challenge = utf8("XIAN-ACCOUNT-BACKUP-CHECK\0v1");
+  const proof = ml_dsa65.sign(
+    challenge,
+    expandPqSecret(secret),
+  );
+  if (!ml_dsa65.verify(proof, challenge, bytes(keys.ml_dsa_65, 1952)))
+    throw new Error("backup private key signing check failed");
+}
+const CHECKED_KEYS = 1000;
+const checkedKeys = new Set<string>();
+/**
+ * Runs a check of keys unless exactly the same content passed it before. A wallet reads its keys
+ * several times for each step, and a phone needs a third of a second for each check. Only a digest is kept.
+ */
+export function checkKeysOnce(content: unknown, check: () => void): void {
+  const id = hex(sha3_256(utf8(canonicalAccountJson(content))));
+  if (checkedKeys.has(id)) return;
+  check();
+  if (checkedKeys.size >= CHECKED_KEYS) checkedKeys.clear();
+  checkedKeys.add(id);
+}
+
 export function parseAccountBackup(value: unknown): AccountBackup {
   exact(value, [
     "version",
@@ -358,16 +384,7 @@ export function parseAccountBackup(value: unknown): AccountBackup {
     role = value.role as AccountKeyRole;
   exact(value.secret, ["ed25519_seed", "ml_dsa_65"]);
   bytes(value.secret.ml_dsa_65, value.version === 2 ? 32 : 4032);
-  checkSecret(value.secret as unknown as HybridSecretKeys, record[role]);
-  // Public-key derivation ignores cached fields in an expanded ML-DSA secret.
-  // A usable backup must also produce a valid signature (not just the same pk).
-  const challenge = utf8("XIAN-ACCOUNT-BACKUP-CHECK\0v1");
-  const proof = ml_dsa65.sign(
-    challenge,
-    expandPqSecret(value.secret as unknown as HybridSecretKeys),
-  );
-  if (!ml_dsa65.verify(proof, challenge, bytes(record[role].ml_dsa_65, 1952)))
-    throw new Error("backup private key signing check failed");
+  checkKeysOnce([value.version, value.secret, record[role]], () => checkBackupKeys(value.secret as unknown as HybridSecretKeys, record[role]));
   return {
     version: value.version,
     kind: "xian-account-backup",
