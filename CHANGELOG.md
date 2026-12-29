@@ -10,8 +10,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 - `appsOverview`, `XIAN_APPS` and `APPS_TEXT` hold what the Apps page of a wallet shows: the
   apps for Xian with their pictures, the connected sites, and the words for both.
-  `XIAN_APP_ADDRESSES` is the one place for the web addresses, by chain ID. It is still empty,
-  and an app without an address on a network is not shown there.
+  `XIAN_APP_ADDRESSES` is the one place for the web addresses, by chain ID. It has all eight
+  apps for `xian-mainnet-1`. An app without an address on a network is not shown there.
 - `appRuleText` says in words what an app may do without asking.
 - `activeChain` gives the chain ID of the network in use, also while the node is away.
 

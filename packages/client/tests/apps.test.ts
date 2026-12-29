@@ -25,8 +25,22 @@ describe("the apps of a network", () => {
     expect(appsOverview({ chainId: undefined, connections: [], addresses }).empty).toBe(APPS_TEXT.unknownNetwork);
   });
 
-  it("do not lead anywhere before they are live", () => {
-    expect(XIAN_APP_ADDRESSES).toEqual({});
+  it("are all on the Xian mainnet, each at its own address", () => {
+    const { apps, developers } = appsOverview({ chainId: "xian-mainnet-1", connections: [] });
+    expect([...apps, ...developers].map(({ name, url }) => [name, url])).toEqual([
+      ["SnakX", "https://dex.xian.technology"],
+      ["Xian DAO", "https://dao.xian.technology"],
+      ["PixelSnek", "https://nft.xian.technology"],
+      ["Xian Bridge", "https://bridge.xian.technology"],
+      ["Governance", "https://gov.xian.technology"],
+      ["Xian IDE", "https://ide.xian.technology"],
+      ["Playground", "https://playground.xian.technology"],
+      ["Xian Hub", "https://hub.xian.technology"]
+    ]);
+  });
+
+  it("lead nowhere on any other network", () => {
+    expect(Object.keys(XIAN_APP_ADDRESSES)).toEqual(["xian-mainnet-1"]);
   });
 
   it("have a picture that needs no network", () => {

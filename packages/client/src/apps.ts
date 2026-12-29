@@ -20,8 +20,19 @@ export interface XianApp {
 /** Where the apps are, by chain ID. An app without an address on a network is not shown there. */
 export type AppAddresses = Readonly<Record<string, Partial<Record<XianAppId, string>>>>;
 
-/** The one place for the addresses. For example: `"chain-id": { snakx: "https://…", dao: "https://…" }`. */
-export const XIAN_APP_ADDRESSES: AppAddresses = {};
+/** The one place for the addresses. */
+export const XIAN_APP_ADDRESSES: AppAddresses = {
+  "xian-mainnet-1": {
+    snakx: "https://dex.xian.technology",
+    dao: "https://dao.xian.technology",
+    pixelsnek: "https://nft.xian.technology",
+    bridge: "https://bridge.xian.technology",
+    governance: "https://gov.xian.technology",
+    ide: "https://ide.xian.technology",
+    playground: "https://playground.xian.technology",
+    hub: "https://hub.xian.technology"
+  }
+};
 
 const svg = (viewBox: number, body: string): string =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBox} ${viewBox}">${body}</svg>`)}`;
