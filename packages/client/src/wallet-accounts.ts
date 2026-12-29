@@ -50,11 +50,11 @@ export interface ShownWalletAccount {
   publicKey?: string;
 }
 
-const activePreset = (wallet: WalletAccounts) =>
+const activePreset = (wallet: Pick<WalletAccounts, "activeNetworkId" | "networkPresets">) =>
   wallet.networkPresets.find(({ id }) => id === wallet.activeNetworkId) ?? wallet.networkPresets[0];
 
 /** The chain of the active network, as far as it is known. */
-function activeChain(wallet: WalletAccounts): string | undefined {
+export function activeChain(wallet: Pick<WalletAccounts, "activeNetworkId" | "networkPresets" | "lastChains">): string | undefined {
   const preset = activePreset(wallet);
   const last = preset && wallet.lastChains?.[preset.id];
   return preset?.chainId ?? (last?.rpcUrl === preset?.rpcUrl ? last?.chainId : undefined);

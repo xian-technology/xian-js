@@ -139,7 +139,24 @@ export {
 } from "./account-upgrade.js";
 export { ACCOUNT_TEXT, accountToShow, type ShownAccount } from "./account-choice.js";
 export {
+  APPS_TEXT,
+  SHOWN_CONNECTED_APPS,
+  XIAN_APPS,
+  XIAN_APP_ADDRESSES,
+  appRuleText,
+  appsOverview,
+  type AppAddresses,
+  type AppConnection,
+  type AppRule,
+  type AppsOverview,
+  type ConnectedApp,
+  type ListedApp,
+  type XianApp,
+  type XianAppId
+} from "./apps.js";
+export {
   accountWith,
+  activeChain,
   askNetwork,
   missingAddressText,
   missingNewAccounts,
