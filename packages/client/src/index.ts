@@ -14,6 +14,7 @@ export {
 export {
   nameCalls,
   nameOffer,
+  namePrice,
   nameStanding,
   ownedNames,
   ownedPicture,
@@ -22,6 +23,7 @@ export {
   type NameOffer,
   type NameOwnerClient,
   type NameStanding,
+  type NameTerm,
   type OwnedName
 } from "./owned-names.js";
 export {

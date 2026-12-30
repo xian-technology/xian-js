@@ -20,10 +20,11 @@ export interface OwnedName {
   /** Whether the account is shown with this name. */
   primary: boolean;
   /**
-   * Null for a block or two after a registration or renewal, until its start
-   * time is known. Send nothing for the name before: its fee would be too low.
+   * "forever" for a name without an end. Null for a block or two after a
+   * registration or renewal, until its start time is known. Send nothing for
+   * the name before: its fee would be too low.
    */
-  expires: Date | null;
+  expires: Date | "forever" | null;
   /** The `avatar` record, also when its picture does not show. */
   avatar: string | null;
   /** A `data:` or `https:` URL, see `nameAvatar`. */
@@ -52,7 +53,7 @@ export async function ownedNames(
 }
 
 async function ownedName(client: NameLookupClient, name: string, account: string, primary: boolean): Promise<OwnedName> {
-  const expires = readTime(await askRegistry(client, "expiry_of", { name }), `${NAME_REGISTRY}.expiry_of`);
+  const expires = await nameExpiry(client, name);
   const { avatar } = await nameRecords(client, name);
   return {
     name,
@@ -61,6 +62,12 @@ async function ownedName(client: NameLookupClient, name: string, account: string
     avatar: typeof avatar === "string" ? avatar : null,
     image: await avatarImage(client, avatar, account).catch(() => null)
   };
+}
+
+async function nameExpiry(client: NameLookupClient, name: string): Promise<OwnedName["expires"]> {
+  const expires = readTime(await askRegistry(client, "expiry_of", { name }), `${NAME_REGISTRY}.expiry_of`);
+  if (expires !== null) return expires;
+  return (await client.getState(NAME_REGISTRY, "permanent", [name])) === true ? "forever" : null;
 }
 
 async function indexedNames(client: NameOwnerClient, account: string): Promise<{ names: string[]; complete: boolean }> {
@@ -96,28 +103,47 @@ export async function nameStanding(client: NameLookupClient, text: string, accou
   return (await client.getContractMethods(name)).length > 0 ? "contract" : "free";
 }
 
+/** How long to buy a name for: one more period, or without an end. */
+export type NameTerm = "period" | "forever";
+
 /** What a registration or a renewal costs. */
 export interface NameOffer {
   /** Whether new names can be registered; a renewal is always possible. */
   open: boolean;
-  /** In XIAN. */
+  /** In XIAN, for a period. */
   price: string;
   days: number;
+  /** In XIAN, or null where the registry sells names for a period only. */
+  foreverPrice: string | null;
   /** How much XIAN the registry may already take from the account. */
   approved: string;
 }
 
 /** The registry's terms, or null on a network without a registry that sells names. */
 export async function nameOffer(client: NameLookupClient, account: string): Promise<NameOffer | null> {
-  const [open, price, days, approved] = await Promise.all([
+  const [open, price, days, forever, approved] = await Promise.all([
     client.getState(NAME_REGISTRY, "enabled"),
     client.getState(NAME_REGISTRY, "mint_price"),
     client.getState(NAME_REGISTRY, "registration_period"),
+    client.getState(NAME_REGISTRY, "forever_price"),
     client.getState("currency", "approvals", [account, NAME_REGISTRY])
   ]);
   if (price == null) return null;
-  if (!isCount(price) || !isCount(days)) throw new TypeError(`${NAME_REGISTRY} has terms this version cannot read.`);
-  return { open: open === true, price: String(price), days: Number(days), approved: fixedValueText(approved) ?? String(approved ?? 0) };
+  if (![price, days, forever ?? 0].every(isCount)) throw new TypeError(`${NAME_REGISTRY} has terms this version cannot read.`);
+  return {
+    open: open === true,
+    price: String(price),
+    days: Number(days),
+    foreverPrice: forever == null ? null : String(forever),
+    approved: fixedValueText(approved) ?? String(approved ?? 0)
+  };
+}
+
+/** What a name costs for the chosen time, in XIAN. */
+export function namePrice(offer: NameOffer, term: NameTerm): string {
+  if (term === "period") return offer.price;
+  if (offer.foreverPrice === null) throw new TypeError("This network sells no names forever.");
+  return offer.foreverPrice;
 }
 
 /**
@@ -171,12 +197,18 @@ export interface NameCall {
 /** The transactions of an owner. A registration and a renewal need `approve` for the price before. */
 export const nameCalls = {
   approve: (price: string): NameCall => ({ contract: "currency", function: "approve", kwargs: { amount: fixed(price), to: NAME_REGISTRY } }),
-  register: (name: string): NameCall => registryCall("mint_name", { name }),
-  renew: (name: string): NameCall => registryCall("renew_name", { name }),
+  register: (name: string, term: NameTerm = "period"): NameCall => registryCall("mint_name", { name, ...choice(term) }),
+  /** With "forever", the name of a period becomes one without an end. */
+  renew: (name: string, term: NameTerm = "period"): NameCall => registryCall("renew_name", { name, ...choice(term) }),
   choose: (name: string): NameCall => registryCall("set_primary_name", { name }),
   /** `avatar` is that of an `NftPicture`; null removes the picture. */
   picture: (name: string, avatar: string | null): NameCall => registryCall("set_records", { name, records: { avatar: avatar ?? "" } })
 };
+
+/** Says nothing about a period, since older registries do not know the choice. */
+function choice(term: NameTerm): Record<string, unknown> {
+  return term === "forever" ? { forever: true } : {};
+}
 
 function registryCall(method: string, kwargs: Record<string, unknown>): NameCall {
   return { contract: NAME_REGISTRY, function: method, kwargs };

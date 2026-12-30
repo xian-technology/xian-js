@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AbciError, nameCalls, nameOffer, nameStanding, ownedNames, ownedPicture, ownedPictures } from "../src/index.js";
+import { AbciError, nameCalls, nameOffer, namePrice, nameStanding, ownedNames, ownedPicture, ownedPictures } from "../src/index.js";
 
 const ALICE = "a".repeat(64);
 const BOB = "b".repeat(64);
@@ -89,7 +89,13 @@ describe("ownedNames", () => {
       alice: { owner: ALICE, expires: "2027-12-23 17:25:23.274418" }, whole: { owner: ALICE, expires: "2027-12-23 17:25:23" }, fresh: { owner: ALICE }
     } });
     const { names } = await ownedNames(chain, ALICE, ["alice", "fresh", "whole"]);
-    expect(names.map(({ expires }) => expires?.toISOString() ?? null)).toEqual(["2027-12-23T17:25:23.000Z", null, "2027-12-23T17:25:23.000Z"]);
+    expect(names.map(({ expires }) => expires)).toEqual([new Date("2027-12-23T17:25:23Z"), null, new Date("2027-12-23T17:25:23Z")]);
+  });
+
+  it("tells a name bought forever from one whose start time is not known", async () => {
+    const chain = node({ names: { alice: { owner: ALICE }, fresh: { owner: ALICE } }, state: { "con_nameservice.permanent.alice": true } });
+    const { names } = await ownedNames(chain, ALICE, ["alice", "fresh"]);
+    expect(names.map(({ expires }) => expires)).toEqual(["forever", null]);
   });
 
   it("refuses an expiry it cannot read instead of calling it a new name", async () => {
@@ -151,11 +157,12 @@ describe("nameStanding", () => {
 describe("nameOffer", () => {
   const terms = {
     "con_nameservice.enabled": true, "con_nameservice.mint_price": 5, "con_nameservice.registration_period": 365,
+    "con_nameservice.forever_price": 100,
     [`currency.approvals.${ALICE}.con_nameservice`]: { __fixed__: "2.5" }
   };
 
   it("tells the price, the period and what is approved already", async () => {
-    expect(await nameOffer(node({ state: terms }), ALICE)).toEqual({ open: true, price: "5", days: 365, approved: "2.5" });
+    expect(await nameOffer(node({ state: terms }), ALICE)).toEqual({ open: true, price: "5", days: 365, foreverPrice: "100", approved: "2.5" });
     expect(await nameOffer(node({ state: terms }), BOB)).toMatchObject({ approved: "0" });
   });
 
@@ -164,7 +171,20 @@ describe("nameOffer", () => {
     expect(await nameOffer(node(), ALICE)).toBeNull();
   });
 
+  it("offers no name forever where the registry sells none", async () => {
+    const offer = await nameOffer(node({ state: { ...terms, "con_nameservice.forever_price": null } }), ALICE);
+    expect(offer).toMatchObject({ price: "5", foreverPrice: null });
+    expect(() => namePrice(offer!, "forever")).toThrow("forever");
+  });
+
+  it("knows the price of each choice", async () => {
+    const offer = await nameOffer(node({ state: terms }), ALICE);
+    expect(namePrice(offer!, "period")).toBe("5");
+    expect(namePrice(offer!, "forever")).toBe("100");
+  });
+
   it("refuses terms it cannot read", async () => {
+    await expect(nameOffer(node({ state: { ...terms, "con_nameservice.forever_price": "cheap" } }), ALICE)).rejects.toThrow("con_nameservice");
     await expect(nameOffer(node({ state: { ...terms, "con_nameservice.mint_price": "free" } }), ALICE)).rejects.toThrow("con_nameservice");
     await expect(nameOffer(node({ state: { ...terms, "con_nameservice.registration_period": null } }), ALICE)).rejects.toThrow("con_nameservice");
   });
@@ -240,6 +260,10 @@ describe("nameCalls", () => {
     expect(nameCalls.approve("5")).toEqual({ contract: "currency", function: "approve", kwargs: { amount: { __fixed__: "5" }, to: "con_nameservice" } });
     expect(nameCalls.register("alice")).toEqual({ ...registry, function: "mint_name", kwargs: { name: "alice" } });
     expect(nameCalls.renew("alice")).toEqual({ ...registry, function: "renew_name", kwargs: { name: "alice" } });
+    expect(nameCalls.register("alice", "forever")).toEqual({ ...registry, function: "mint_name", kwargs: { name: "alice", forever: true } });
+    expect(nameCalls.renew("alice", "forever")).toEqual({ ...registry, function: "renew_name", kwargs: { name: "alice", forever: true } });
+    // An older registry does not know the choice.
+    expect(nameCalls.register("alice", "period").kwargs).toEqual({ name: "alice" });
     expect(nameCalls.choose("alice")).toEqual({ ...registry, function: "set_primary_name", kwargs: { name: "alice" } });
     expect(nameCalls.picture("alice", "xsc005:con_pixels/7")).toEqual({
       ...registry, function: "set_records", kwargs: { name: "alice", records: { avatar: "xsc005:con_pixels/7" } }

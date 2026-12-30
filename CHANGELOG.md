@@ -6,6 +6,16 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Breaking
+
+- `expires` of an owned name can be `"forever"`, for a name that was bought without an end.
+
+### Added
+
+- Names can be bought forever: `nameCalls.register` and `nameCalls.renew` take `"forever"`,
+  `nameOffer` tells its price in `foreverPrice`, and `namePrice` gives the price of a choice.
+  On networks that sell names for a period only, `foreverPrice` is `null`.
+
 ## 0.8.0 - 2026-12-29
 
 ### Added

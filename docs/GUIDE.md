@@ -226,13 +226,15 @@ URL when it is stored on the chain, an `https:` URL when it is on the web, or
 element, never as markup, and remember that a web picture shows its server who
 is looking. `lookupAccount(client, nameOrAccount)` answers all of this at once.
 
-For the owner of a name, `nameOffer` returns the price and period of a
+For the owner of a name, `nameOffer` returns the prices and the period of a
 registration, `nameStanding` whether a name is free, and `ownedNames` the names
 of an account with expiry, picture and primary name. `ownedPictures` finds NFTs
 that can be the picture of a name. The lists need a node with an index;
 `ownedNames` says with `complete: false` when names may be missing. `nameCalls`
 builds the transactions. A registration and a renewal need `nameCalls.approve`
-for the price first. While `expires` is `null`, the start time of a registration
+for the price first. Both take `"period"` or `"forever"`, and `namePrice` tells
+what the choice costs. `foreverPrice` is `null` where names are sold for a period
+only. A name without an end has `expires: "forever"`. While `expires` is `null`, the start time of a registration
 is not known yet: send nothing for the name until then, since an estimate would
 be a few chi too low.
 
