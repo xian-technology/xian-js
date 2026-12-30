@@ -7,6 +7,9 @@ export const NAME_REGISTRY = "con_nameservice";
 /** The contract that holds a name and the highest bid during an auction. */
 export const NAME_AUCTIONS = "con_name_auctions";
 
+/** The contract that holds the money of offers to buy a name. */
+export const NAME_OFFERS = "con_name_offers";
+
 const READER = "0".repeat(64);
 const MAX_PARTS = 10;
 const DETAIL_TIMEOUT_MS = 3_000;

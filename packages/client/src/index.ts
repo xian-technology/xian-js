@@ -2,6 +2,7 @@ export { CANCEL_PAYOUT_CHI_MARGIN, CHI_ESTIMATE_MARGIN, CLAIM_UNBOND_CHI_MARGIN,
 export { normalizeXianRecipient } from "./recipient.js";
 export {
   NAME_AUCTIONS,
+  NAME_OFFERS,
   NAME_REGISTRY,
   accountName,
   avatarImage,
@@ -35,13 +36,15 @@ export {
   nameAuctions,
   nameHistory,
   nameStatistics,
+  offersToBuy,
   type HeldName,
   type NameAccount,
   type NameAuction,
   type NameEvent,
   type NamePurchase,
   type NameSale,
-  type NameStatistics
+  type NameStatistics,
+  type OfferToBuy
 } from "./name-market.js";
 export {
   STAKING,

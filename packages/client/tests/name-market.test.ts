@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { nameAuction, nameAuctions, nameCalls, nameHistory, nameStatistics } from "../src/index.js";
+import { nameAuction, nameAuctions, nameCalls, nameHistory, nameStatistics, offersToBuy } from "../src/index.js";
 
 const ALICE = "a".repeat(64);
 const BOB = "b".repeat(64);
 const CAROL = "c".repeat(64);
 const AUCTIONS = "con_name_auctions";
+const OFFERS = "con_name_offers";
 const NOW = new Date("2027-06-01T00:00:00Z");
 
 type Fields = Record<string, unknown>;
@@ -14,6 +15,8 @@ const registry = (event: string, indexed: Fields, data: Fields = {}, at = "2027-
   ({ contract: "con_nameservice", event, indexed, data, at });
 const auction = (event: string, indexed: Fields, data: Fields = {}, at = "2027-05-01T00:00:00+00:00"): Entry =>
   ({ contract: AUCTIONS, event, indexed, data, at });
+const offer = (event: string, indexed: Fields, data: Fields = {}, at = "2027-05-01T00:00:00+00:00"): Entry =>
+  ({ contract: OFFERS, event, indexed, data, at });
 const registered = (name: string, owner: string, price?: unknown, days?: unknown, at?: string) =>
   registry("NameRegistered", { name, owner }, price === undefined ? {} : { price, days }, at);
 const transferred = (name: string, from: string, to: string) => registry("NameTransferred", { name, from, to });
@@ -95,6 +98,18 @@ describe("nameStatistics", () => {
     expect(after.sales).toEqual([{ name: "gold", seller: ALICE, buyer: BOB, price: 700n, at: new Date("2027-05-01T00:00:00Z") }]);
   });
 
+  it("counts an offer that the owner took as a sale", async () => {
+    const { accounts, sales, income } = await nameStatistics(node([
+      registered("gold", ALICE, 500, 0),
+      transferred("gold", ALICE, OFFERS),
+      transferred("gold", OFFERS, BOB),
+      offer("NameSold", { name: "gold", seller: ALICE, buyer: BOB }, { price: 700 })
+    ]), NOW);
+    expect(accounts).toEqual([{ account: BOB, names: ["gold"], paid: 700n }, { account: ALICE, names: [], paid: 500n }]);
+    expect(sales.map(({ name, price }) => [name, price])).toEqual([["gold", 700n]]);
+    expect(income).toBe(500n);
+  });
+
   it("lists every purchase in its order, so that a page can draw them over time", async () => {
     const { purchases } = await nameStatistics(node([
       registered("old", ALICE, 500, 30),
@@ -118,7 +133,7 @@ describe("nameStatistics", () => {
     expect(names[0]!.expires).toBeNull();
   });
 
-  it.each(["con_nameservice", AUCTIONS])("says when %s has more events than it reads", async (full) => {
+  it.each(["con_nameservice", AUCTIONS, OFFERS])("says when %s has more events than it reads", async (full) => {
     expect((await nameStatistics(node([registered("alice", ALICE, 1, 0)], { full }), NOW)).complete).toBe(false);
   });
 
@@ -153,6 +168,50 @@ describe("nameHistory", () => {
       ["registered", ALICE, null, 500n]
     ]);
     expect(history.at(-1)).toMatchObject({ days: 365, at: new Date("2027-01-01T00:00:00Z"), txHash: "tx1" });
+  });
+});
+
+it("tells a sale by offer once, and leaves out offers that nobody took", async () => {
+  const history = await nameHistory(node([
+    offer("OfferMade", { name: "gold", buyer: CAROL }, { amount: 5 }),
+    transferred("gold", ALICE, OFFERS),
+    transferred("gold", OFFERS, BOB),
+    offer("NameSold", { name: "gold", seller: ALICE, buyer: BOB }, { price: 700 })
+  ]), "gold");
+  expect(history.map(({ kind, account, to, price }) => [kind, account, to, price])).toEqual([["sold", ALICE, BOB, 700n]]);
+});
+
+describe("offers to buy a name", () => {
+  const made = (name: string, buyer: string, amount: number, at?: string) => offer("OfferMade", { name, buyer }, { amount }, at);
+  const chain = (full?: string) => node([
+    made("gold", BOB, 100), made("gold", CAROL, 200), made("shop", BOB, 5),
+    made("gold", BOB, 150, "2027-05-02T00:00:00+00:00"),
+    made("shop", CAROL, 9), offer("OfferWithdrawn", { name: "shop", buyer: CAROL }),
+    made("mine", CAROL, 7), offer("NameSold", { name: "mine", seller: ALICE, buyer: CAROL }, { price: 7 })
+  ], { full });
+
+  it("lists the open ones with their latest amount, the newest first", async () => {
+    const { offers, complete } = await offersToBuy(chain());
+    expect(offers).toEqual([
+      { name: "gold", buyer: BOB, amount: 150n, at: new Date("2027-05-02T00:00:00Z") },
+      { name: "shop", buyer: BOB, amount: 5n, at: new Date("2027-05-01T00:00:00Z") },
+      { name: "gold", buyer: CAROL, amount: 200n, at: new Date("2027-05-01T00:00:00Z") }
+    ]);
+    expect(complete).toBe(true);
+    expect((await offersToBuy(chain(OFFERS))).complete).toBe(false);
+  });
+
+  it("asks only for one name", async () => {
+    const { offers } = await offersToBuy(chain(), "gold");
+    expect(offers.map(({ buyer }) => buyer)).toEqual([BOB, CAROL]);
+  });
+
+  it("builds the calls", () => {
+    expect(nameCalls.approveOffer("150")).toEqual({ contract: "currency", function: "approve", kwargs: { amount: { __fixed__: "150" }, to: OFFERS } });
+    expect(nameCalls.makeOffer("gold", "150")).toEqual({ contract: OFFERS, function: "make_offer", kwargs: { name: "gold", amount: 150n } });
+    expect(nameCalls.withdrawOffer("gold")).toEqual({ contract: OFFERS, function: "withdraw", kwargs: { name: "gold" } });
+    expect(nameCalls.allowSale("gold")).toEqual({ contract: "con_nameservice", function: "approve", kwargs: { name: "gold", to: OFFERS } });
+    expect(nameCalls.acceptOffer("gold", BOB, "150")).toEqual({ contract: OFFERS, function: "accept", kwargs: { name: "gold", buyer: BOB, amount: 150n } });
   });
 });
 

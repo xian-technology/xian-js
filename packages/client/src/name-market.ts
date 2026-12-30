@@ -1,5 +1,5 @@
 import { matchingEvents, type EventHistoryClient } from "./event-history.js";
-import { NAME_AUCTIONS, NAME_REGISTRY, type NameLookupClient } from "./names.js";
+import { NAME_AUCTIONS, NAME_OFFERS, NAME_REGISTRY, type NameLookupClient } from "./names.js";
 import { readTime } from "./owned-names.js";
 import type { XianIndexedEvent } from "./types.js";
 
@@ -7,6 +7,8 @@ const READER = "0".repeat(64);
 const DAY_MS = 86_400_000;
 /** The events that start or end an auction. */
 const AUCTION_CHANGES = ["AuctionStarted", "NameSold", "AuctionEnded"];
+/** Contracts that get a name only to pass it on. */
+const MARKETS: unknown[] = [NAME_AUCTIONS, NAME_OFFERS];
 
 /** A name that somebody holds now. */
 export interface HeldName {
@@ -21,7 +23,7 @@ export interface HeldName {
 export interface NameAccount {
   account: string;
   names: string[];
-  /** Whole XIAN paid for registrations, renewals and won auctions; null if unknown. */
+  /** Whole XIAN paid for registrations, renewals and names of others; null if unknown. */
   paid: bigint | null;
 }
 
@@ -54,7 +56,7 @@ export interface NameStatistics {
   income: bigint | null;
   /** Everything bought from the registry, the oldest first, also names that ended since. */
   purchases: NamePurchase[];
-  /** Names sold in auctions, the newest first. */
+  /** Names sold in auctions and for offers, the newest first. */
   sales: NameSale[];
   /** False if there are too many events to read them all. */
   complete: boolean;
@@ -62,7 +64,7 @@ export interface NameStatistics {
 
 /**
  * Who holds names and what was paid for them, worked out from the events of the
- * registry and of the auctions. This takes a node with an index.
+ * registry, of the auctions and of the offers. This takes a node with an index.
  */
 export async function nameStatistics(client: EventHistoryClient, now = new Date()): Promise<NameStatistics> {
   const { events, complete } = await history(client, AUCTION_CHANGES, {});
@@ -86,7 +88,7 @@ export async function nameStatistics(client: EventHistoryClient, now = new Date(
         if (held) held.expires = extended(held.expires, at, event);
         break;
       case "NameTransferred":
-        if (held && to !== NAME_AUCTIONS) held.holder = to!;
+        if (held && !MARKETS.includes(to)) held.holder = to!;
         break;
       case "NameSold":
         sales.push({ name: name!, seller: seller!, buyer: buyer!, price: price!, at });
@@ -154,8 +156,8 @@ const KINDS: Record<string, NameEvent["kind"]> = {
 export async function nameHistory(client: EventHistoryClient, name: string): Promise<NameEvent[]> {
   const { events } = await history(client, [...AUCTION_CHANGES, "BidPlaced"], { name });
   return events
-    // An auction moves the name twice and has events of its own for it.
-    .filter((event) => ![texts(event).from, texts(event).to].includes(NAME_AUCTIONS))
+    // A sale moves the name twice and has events of its own for it.
+    .filter((event) => !MARKETS.includes(texts(event).from) && !MARKETS.includes(texts(event).to))
     .map((event) => {
       const { owner, from, seller, bidder, to, buyer } = texts(event);
       return {
@@ -226,13 +228,39 @@ export async function nameAuctions(
   return { auctions: auctions.sort((one, other) => (end(one) < end(other) ? -1 : 1)), complete };
 }
 
+/** What somebody would pay for the name of another account. */
+export interface OfferToBuy {
+  name: string;
+  buyer: string;
+  /** Whole XIAN, held by the contract until the owner takes them or the buyer takes them back. */
+  amount: bigint;
+  at: Date | null;
+}
+
+/** All open offers to buy a name, or those for one name, the newest first. This takes a node with an index. */
+export async function offersToBuy(client: EventHistoryClient, name?: string): Promise<{ offers: OfferToBuy[]; complete: boolean }> {
+  const { events, complete } = await eventsOf(client, NAME_OFFERS, ["OfferMade", "OfferWithdrawn", "NameSold"], name ? { name } : {});
+  const open = new Map<string, OfferToBuy>();
+  for (const event of events) {
+    const { name: of, buyer } = texts(event);
+    const key = `${of} ${buyer}`;
+    open.delete(key); // A new offer replaces the one before and moves to the end.
+    if (event.event === "OfferMade") open.set(key, { name: of!, buyer: buyer!, amount: whole(event.data?.amount)!, at: eventTime(event) });
+  }
+  return { offers: [...open.values()].reverse(), complete };
+}
+
 /** What happened to names, in that order. */
 async function history(client: EventHistoryClient, auctionEvents: string[], filters: Record<string, string>) {
-  const [registry, auctions] = await Promise.all([
+  const [registry, auctions, offers] = await Promise.all([
     eventsOf(client, NAME_REGISTRY, ["NameRegistered", "NameRenewed", "NameTransferred"], filters),
-    eventsOf(client, NAME_AUCTIONS, auctionEvents, filters)
+    eventsOf(client, NAME_AUCTIONS, auctionEvents, filters),
+    eventsOf(client, NAME_OFFERS, ["NameSold"], filters)
   ]);
-  return { events: inOrder([...registry.events, ...auctions.events]), complete: registry.complete && auctions.complete };
+  return {
+    events: inOrder([...registry.events, ...auctions.events, ...offers.events]),
+    complete: registry.complete && auctions.complete && offers.complete
+  };
 }
 
 async function eventsOf(client: EventHistoryClient, contract: string, names: string[], filters: Record<string, string>) {

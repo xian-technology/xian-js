@@ -1,5 +1,5 @@
 import { matchingEvents, type EventHistoryClient } from "./event-history.js";
-import { NAME_AUCTIONS, NAME_REGISTRY, accountName, askRegistry, avatarImage, nameRecords, nftPicture, resolveName, xianName, type NameLookupClient, type NftPicture } from "./names.js";
+import { NAME_AUCTIONS, NAME_OFFERS, NAME_REGISTRY, accountName, askRegistry, avatarImage, nameRecords, nftPicture, resolveName, xianName, type NameLookupClient, type NftPicture } from "./names.js";
 import { fixed, fixedValueText } from "./numeric.js";
 import type { XianIndexedEvent } from "./types.js";
 
@@ -217,7 +217,15 @@ export const nameCalls = {
   /** Hands over the name and the money after the end; anybody can do it. */
   settle: (name: string): NameCall => auctionCall("settle", { name }),
   /** Stops an auction without bids. */
-  cancel: (name: string): NameCall => auctionCall("cancel", { name })
+  cancel: (name: string): NameCall => auctionCall("cancel", { name }),
+  /** Lets the offers take the amount; `makeOffer` comes next. */
+  approveOffer: (amount: string): NameCall => approval(amount, NAME_OFFERS),
+  /** Offers to buy the name of somebody else, in place of an earlier offer. */
+  makeOffer: (name: string, amount: string): NameCall => offerCall("make_offer", { name, amount: BigInt(amount) }),
+  withdrawOffer: (name: string): NameCall => offerCall("withdraw", { name }),
+  /** Lets the offers take the name; `acceptOffer` comes next. */
+  allowSale: (name: string): NameCall => registryCall("approve", { name, to: NAME_OFFERS }),
+  acceptOffer: (name: string, buyer: string, amount: string): NameCall => offerCall("accept", { name, buyer, amount: BigInt(amount) })
 };
 
 /** Says nothing about a period, since older registries do not know the choice. */
@@ -231,6 +239,10 @@ function approval(amount: string, to: string): NameCall {
 
 function auctionCall(method: string, kwargs: Record<string, unknown>): NameCall {
   return { contract: NAME_AUCTIONS, function: method, kwargs };
+}
+
+function offerCall(method: string, kwargs: Record<string, unknown>): NameCall {
+  return { contract: NAME_OFFERS, function: method, kwargs };
 }
 
 function registryCall(method: string, kwargs: Record<string, unknown>): NameCall {

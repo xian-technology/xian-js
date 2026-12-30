@@ -21,6 +21,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
   take a node with an index.
 - `nameAuctions` and `nameAuction` read auctions of names, and `nameCalls` has the
   transactions for them (`offer`, `auction`, `approveBid`, `bid`, `settle`, `cancel`).
+- `offersToBuy` lists what accounts offer for names of others, and `nameCalls` has the
+  transactions for it (`approveOffer`, `makeOffer`, `withdrawOffer`, `allowSale`, `acceptOffer`).
 - `nameCalls.records` changes the text and website of a name, `nameCalls.give` gives it away.
 - `nameExpiry`, `nameRecords` and `avatarImage` tell a page about a name of anybody.
 
