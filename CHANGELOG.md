@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-30
+
 ### Breaking
 
 - `expires` of an owned name can be `"forever"`, for a name that was bought without an end.
