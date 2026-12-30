@@ -13,4 +13,4 @@ Runnable apps built on the public `xian-js` packages.
 
 - The wallets themselves live in
   [`xian-wallet-browser`](https://github.com/xian-technology/xian-wallet-browser) and
-  [`xian-wallet-mobile`](https://github.com/xian-technology/xian-wallet-mobile).
+  [`xian-wallet-app`](https://github.com/xian-technology/xian-wallet-app).
