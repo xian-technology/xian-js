@@ -4,6 +4,9 @@ import { pixelGridImage } from "./pixelgrid.js";
 /** The XSC-006 name registry of a network. */
 export const NAME_REGISTRY = "con_nameservice";
 
+/** The contract that holds a name and the highest bid during an auction. */
+export const NAME_AUCTIONS = "con_name_auctions";
+
 const READER = "0".repeat(64);
 const MAX_PARTS = 10;
 const DETAIL_TIMEOUT_MS = 3_000;

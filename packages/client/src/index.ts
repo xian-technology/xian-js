@@ -1,9 +1,12 @@
 export { CANCEL_PAYOUT_CHI_MARGIN, CHI_ESTIMATE_MARGIN, CLAIM_UNBOND_CHI_MARGIN, DAO_CHI_MARGIN, MAX_TX_CHI, VALIDATOR_VOTE_CHI_MARGIN, WITHDRAWAL_CHI_MARGIN, chiEstimateMargin, chiToSupply } from "./chi.js";
 export { normalizeXianRecipient } from "./recipient.js";
 export {
+  NAME_AUCTIONS,
   NAME_REGISTRY,
   accountName,
+  avatarImage,
   lookupAccount,
+  nameRecords,
   nameAvatar,
   resolveName,
   xianName,
@@ -13,6 +16,7 @@ export {
 } from "./names.js";
 export {
   nameCalls,
+  nameExpiry,
   nameOffer,
   namePrice,
   nameStanding,
@@ -26,6 +30,18 @@ export {
   type NameTerm,
   type OwnedName
 } from "./owned-names.js";
+export {
+  nameAuction,
+  nameAuctions,
+  nameHistory,
+  nameStatistics,
+  type HeldName,
+  type NameAccount,
+  type NameAuction,
+  type NameEvent,
+  type NameSale,
+  type NameStatistics
+} from "./name-market.js";
 export {
   STAKING,
   amountToTakeOut,

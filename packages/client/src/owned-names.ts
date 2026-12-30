@@ -1,5 +1,5 @@
 import { matchingEvents, type EventHistoryClient } from "./event-history.js";
-import { NAME_REGISTRY, accountName, askRegistry, avatarImage, nameRecords, nftPicture, resolveName, xianName, type NameLookupClient, type NftPicture } from "./names.js";
+import { NAME_AUCTIONS, NAME_REGISTRY, accountName, askRegistry, avatarImage, nameRecords, nftPicture, resolveName, xianName, type NameLookupClient, type NftPicture } from "./names.js";
 import { fixed, fixedValueText } from "./numeric.js";
 import type { XianIndexedEvent } from "./types.js";
 
@@ -64,7 +64,8 @@ async function ownedName(client: NameLookupClient, name: string, account: string
   };
 }
 
-async function nameExpiry(client: NameLookupClient, name: string): Promise<OwnedName["expires"]> {
+/** When a name ends, see `OwnedName.expires`. The name has to belong to somebody. */
+export async function nameExpiry(client: NameLookupClient, name: string): Promise<OwnedName["expires"]> {
   const expires = readTime(await askRegistry(client, "expiry_of", { name }), `${NAME_REGISTRY}.expiry_of`);
   if (expires !== null) return expires;
   return (await client.getState(NAME_REGISTRY, "permanent", [name])) === true ? "forever" : null;
@@ -196,18 +197,40 @@ export interface NameCall {
 
 /** The transactions of an owner. A registration and a renewal need `approve` for the price before. */
 export const nameCalls = {
-  approve: (price: string): NameCall => ({ contract: "currency", function: "approve", kwargs: { amount: fixed(price), to: NAME_REGISTRY } }),
+  approve: (price: string): NameCall => approval(price, NAME_REGISTRY),
   register: (name: string, term: NameTerm = "period"): NameCall => registryCall("mint_name", { name, ...choice(term) }),
   /** With "forever", the name of a period becomes one without an end. */
   renew: (name: string, term: NameTerm = "period"): NameCall => registryCall("renew_name", { name, ...choice(term) }),
   choose: (name: string): NameCall => registryCall("set_primary_name", { name }),
   /** `avatar` is that of an `NftPicture`; null removes the picture. */
-  picture: (name: string, avatar: string | null): NameCall => registryCall("set_records", { name, records: { avatar: avatar ?? "" } })
+  picture: (name: string, avatar: string | null): NameCall => nameCalls.records(name, { avatar: avatar ?? "" }),
+  /** Changes the given records, such as `url` and `description`; an empty text removes one. */
+  records: (name: string, records: Record<string, string>): NameCall => registryCall("set_records", { name, records }),
+  /** Gives the name away. Its records and its place as a primary name end. */
+  give: (name: string, to: string): NameCall => registryCall("transfer", { name, to }),
+  /** Lets the auctions take the name; `auction` comes next. */
+  offer: (name: string): NameCall => registryCall("approve", { name, to: NAME_AUCTIONS }),
+  auction: (name: string, price: string, days: number): NameCall => auctionCall("start_auction", { name, price: BigInt(price), days }),
+  /** Lets the auctions take the amount; `bid` comes next. */
+  approveBid: (amount: string): NameCall => approval(amount, NAME_AUCTIONS),
+  bid: (name: string, amount: string): NameCall => auctionCall("bid", { name, amount: BigInt(amount) }),
+  /** Hands over the name and the money after the end; anybody can do it. */
+  settle: (name: string): NameCall => auctionCall("settle", { name }),
+  /** Stops an auction without bids. */
+  cancel: (name: string): NameCall => auctionCall("cancel", { name })
 };
 
 /** Says nothing about a period, since older registries do not know the choice. */
 function choice(term: NameTerm): Record<string, unknown> {
   return term === "forever" ? { forever: true } : {};
+}
+
+function approval(amount: string, to: string): NameCall {
+  return { contract: "currency", function: "approve", kwargs: { amount: fixed(amount), to } };
+}
+
+function auctionCall(method: string, kwargs: Record<string, unknown>): NameCall {
+  return { contract: NAME_AUCTIONS, function: method, kwargs };
 }
 
 function registryCall(method: string, kwargs: Record<string, unknown>): NameCall {
