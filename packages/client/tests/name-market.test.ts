@@ -95,6 +95,22 @@ describe("nameStatistics", () => {
     expect(after.sales).toEqual([{ name: "gold", seller: ALICE, buyer: BOB, price: 700n, at: new Date("2027-05-01T00:00:00Z") }]);
   });
 
+  it("lists every purchase in its order, so that a page can draw them over time", async () => {
+    const { purchases } = await nameStatistics(node([
+      registered("old", ALICE, 500, 30),
+      registered("mine", BOB, 10000, 0, "2027-02-01T00:00:00+00:00"),
+      registry("NameRenewed", { name: "old", owner: ALICE }, { price: 500, days: 365 }, "2027-03-01T00:00:00+00:00"),
+      transferred("mine", BOB, ALICE),
+      registered("bare", CAROL)
+    ]), NOW);
+    expect(purchases).toEqual([
+      { name: "old", account: ALICE, price: 500n, days: 30, renewal: false, at: new Date("2027-01-01T00:00:00Z") },
+      { name: "mine", account: BOB, price: 10000n, days: 0, renewal: false, at: new Date("2027-02-01T00:00:00Z") },
+      { name: "old", account: ALICE, price: 500n, days: 365, renewal: true, at: new Date("2027-03-01T00:00:00Z") },
+      { name: "bare", account: CAROL, price: null, days: null, renewal: false, at: new Date("2027-01-01T00:00:00Z") }
+    ]);
+  });
+
   it("does not guess payments of a registry that does not tell them", async () => {
     const { accounts, names, income } = await nameStatistics(node([registered("alice", ALICE)]), NOW);
     expect(income).toBeNull();

@@ -15,8 +15,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 - Names can be bought forever: `nameCalls.register` and `nameCalls.renew` take `"forever"`,
   `nameOffer` tells its price in `foreverPrice`, and `namePrice` gives the price of a choice.
   On networks that sell names for a period only, `foreverPrice` is `null`.
-- `nameStatistics` says who holds which names and what every account paid for them,
-  `nameHistory` what happened to one name. Both take a node with an index.
+- `nameStatistics` says who holds which names and what every account paid for them, and
+  lists every purchase with its time. `nameHistory` says what happened to one name. Both
+  take a node with an index.
 - `nameAuctions` and `nameAuction` read auctions of names, and `nameCalls` has the
   transactions for them (`offer`, `auction`, `approveBid`, `bid`, `settle`, `cancel`).
 - `nameCalls.records` changes the text and website of a name, `nameCalls.give` gives it away.

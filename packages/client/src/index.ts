@@ -39,6 +39,7 @@ export {
   type NameAccount,
   type NameAuction,
   type NameEvent,
+  type NamePurchase,
   type NameSale,
   type NameStatistics
 } from "./name-market.js";

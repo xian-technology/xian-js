@@ -33,6 +33,18 @@ export interface NameSale {
   at: Date | null;
 }
 
+/** A name bought or renewed from the registry. */
+export interface NamePurchase {
+  name: string;
+  account: string;
+  /** Whole XIAN, or null if the registry does not say it. */
+  price: bigint | null;
+  /** The days bought, 0 for a name without an end; null if unknown. */
+  days: number | null;
+  renewal: boolean;
+  at: Date | null;
+}
+
 export interface NameStatistics {
   /** In alphabetical order. */
   names: HeldName[];
@@ -40,6 +52,8 @@ export interface NameStatistics {
   accounts: NameAccount[];
   /** Whole XIAN paid to the registry so far, or null if its events do not say it. */
   income: bigint | null;
+  /** Everything bought from the registry, the oldest first, also names that ended since. */
+  purchases: NamePurchase[];
   /** Names sold in auctions, the newest first. */
   sales: NameSale[];
   /** False if there are too many events to read them all. */
@@ -54,6 +68,7 @@ export async function nameStatistics(client: EventHistoryClient, now = new Date(
   const { events, complete } = await history(client, AUCTION_CHANGES, {});
   const names = new Map<string, HeldName>();
   const paid = new Map<string, bigint | null>();
+  const purchases: NamePurchase[] = [];
   const sales: NameSale[] = [];
   let income: bigint | null = 0n;
   const pay = (account: string, price: bigint | null) => paid.set(account, sum(paid.get(account) ?? 0n, price));
@@ -79,6 +94,7 @@ export async function nameStatistics(client: EventHistoryClient, now = new Date(
         break;
     }
     if (owner) {
+      purchases.push({ name: name!, account: owner, price, days: dayCount(event), renewal: event.event === "NameRenewed", at });
       income = sum(income, price);
       pay(owner, price);
     }
@@ -86,7 +102,7 @@ export async function nameStatistics(client: EventHistoryClient, now = new Date(
   const current = [...names.values()]
     .filter(({ expires }) => !(expires instanceof Date) || expires > now)
     .sort((one, other) => (one.name < other.name ? -1 : 1));
-  return { names: current, accounts: accountsOf(current, paid), income, sales: sales.reverse(), complete };
+  return { names: current, accounts: accountsOf(current, paid), income, purchases, sales: sales.reverse(), complete };
 }
 
 function accountsOf(names: HeldName[], paid: Map<string, bigint | null>): NameAccount[] {
@@ -142,13 +158,12 @@ export async function nameHistory(client: EventHistoryClient, name: string): Pro
     .filter((event) => ![texts(event).from, texts(event).to].includes(NAME_AUCTIONS))
     .map((event) => {
       const { owner, from, seller, bidder, to, buyer } = texts(event);
-      const days = whole(event.data?.days);
       return {
         kind: KINDS[event.event!]!,
         account: owner ?? from ?? seller ?? bidder ?? "",
         to: to ?? buyer ?? null,
         price: whole(event.data?.price ?? event.data?.amount),
-        days: days === null ? null : Number(days),
+        days: dayCount(event),
         at: eventTime(event),
         txHash: event.txHash
       };
@@ -234,6 +249,11 @@ const sum = (one: bigint | null, other: bigint | null) => (one === null || other
 
 function whole(value: unknown): bigint | null {
   return typeof value === "bigint" || Number.isSafeInteger(value) ? BigInt(value as bigint | number) : null;
+}
+
+function dayCount({ data }: XianIndexedEvent): number | null {
+  const days = whole(data?.days);
+  return days === null ? null : Number(days);
 }
 
 function eventTime({ createdAt }: XianIndexedEvent): Date | null {
