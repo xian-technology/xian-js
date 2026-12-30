@@ -12,6 +12,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Added
 
+- Xian Names (`names.xian.technology`) is one of `XIAN_APPS`, the apps that wallets show.
 - Names can be bought forever: `nameCalls.register` and `nameCalls.renew` take `"forever"`,
   `nameOffer` tells its price in `foreverPrice`, and `namePrice` gives the price of a choice.
   On networks that sell names for a period only, `foreverPrice` is `null`.

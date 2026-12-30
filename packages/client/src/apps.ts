@@ -5,7 +5,7 @@
  * outside could send everybody to a false site.
  */
 
-export type XianAppId = "snakx" | "dao" | "pixelsnek" | "bridge" | "governance" | "ide" | "playground" | "hub";
+export type XianAppId = "snakx" | "dao" | "names" | "pixelsnek" | "bridge" | "governance" | "ide" | "playground" | "hub";
 
 export interface XianApp {
   id: XianAppId;
@@ -25,6 +25,7 @@ export const XIAN_APP_ADDRESSES: AppAddresses = {
   "xian-mainnet-1": {
     snakx: "https://dex.xian.technology",
     dao: "https://dao.xian.technology",
+    names: "https://names.xian.technology",
     pixelsnek: "https://nft.xian.technology",
     bridge: "https://bridge.xian.technology",
     governance: "https://gov.xian.technology",
@@ -56,6 +57,7 @@ export const XIAN_APPS: readonly XianApp[] = [
     about: "Manage shared funds by vote",
     icon: svg(64, `<rect width="64" height="64" fill="#e0341a"/><path transform="translate(13 12.6) scale(.0874)" d="${XIAN_MARK}" fill="#fff"/>`)
   },
+  { id: "names", name: "Xian Names", about: "Get a name people can pay", icon: drawn("#7a2e6b", "M39.2 24.8v9a5.4 5.4 0 0 0 10.8 0V32a18 18 0 1 0-7.2 14.4M39.2 32a7.2 7.2 0 1 1-14.4 0 7.2 7.2 0 0 1 14.4 0") },
   {
     id: "pixelsnek",
     name: "PixelSnek",

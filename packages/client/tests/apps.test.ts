@@ -30,6 +30,7 @@ describe("the apps of a network", () => {
     expect([...apps, ...developers].map(({ name, url }) => [name, url])).toEqual([
       ["SnakX", "https://dex.xian.technology"],
       ["Xian DAO", "https://dao.xian.technology"],
+      ["Xian Names", "https://names.xian.technology"],
       ["PixelSnek", "https://nft.xian.technology"],
       ["Xian Bridge", "https://bridge.xian.technology"],
       ["Governance", "https://gov.xian.technology"],
