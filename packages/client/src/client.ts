@@ -424,6 +424,27 @@ function validatePayload(payload: XianTxPayload, profile: XianVmProfile): void {
   }
 }
 
+async function checkSignerAddress(signer: XianSigner, sender: string): Promise<void> {
+  if (typeof signer.getAddress === "function" && await signer.getAddress() !== sender) {
+    throw new TransactionError("signer address does not match payload sender");
+  }
+}
+
+function checkedSignedTransaction(
+  signed: XianSignedTransaction, message: string, profile: XianVmProfile
+): XianSignedTransaction {
+  if (canonicalizeRuntime(signed.payload, profile) !== message)
+    throw new TransactionError("signer changed the transaction payload");
+  const metadata = signed.metadata;
+  if (metadata.tx_format !== undefined) {
+    if (profile !== "xian_vm_v2" || !isHybridSpend(signed))
+      throw new TransactionError("signer returned invalid hybrid authorization");
+  } else if (Object.keys(metadata).length !== 1 || !isValidEd25519Signature(metadata.signature ?? "")) {
+    throw new TransactionError("signer returned an invalid Ed25519 signature");
+  }
+  return signed;
+}
+
 export class XianClient {
   readonly rpcUrl: string;
   readonly vmProfile: XianVmProfile;
@@ -1146,26 +1167,14 @@ export class XianClient {
     const message = canonicalizeRuntime(tx.payload, this.vmProfile);
     const payload = sortKeysDeep(tx.payload);
 
-    const signerAddress =
-      typeof signer.getAddress === "function" ? await signer.getAddress() : undefined;
-    if (signerAddress && signerAddress !== payload.sender) {
-      throw new TransactionError("signer address does not match payload sender");
+    if (payload.contract === "_accounts") throw new TransactionError("use the verified account transition workflow");
+    await checkSignerAddress(signer, payload.sender);
+    if (signer.forNetwork) {
+      signer = await signer.forNetwork(payload.chain_id, this) ?? signer;
+      await checkSignerAddress(signer, payload.sender);
     }
-
-    if (tx.payload.contract === "_accounts") throw new TransactionError("use the verified account transition workflow");
-    signer = await signer.forNetwork?.(payload.chain_id, this) ?? signer;
     if (signer.signTransaction) {
-      const signed = await signer.signTransaction({ payload });
-      if (canonicalizeRuntime(signed.payload, this.vmProfile) !== message)
-        throw new TransactionError("signer changed the transaction payload");
-      const metadata = signed.metadata;
-      if (metadata.tx_format !== undefined) {
-        if (this.vmProfile !== "xian_vm_v2" || !isHybridSpend(signed))
-          throw new TransactionError("signer returned invalid hybrid authorization");
-      } else if (Object.keys(metadata).length !== 1 || !isValidEd25519Signature(metadata.signature ?? "")) {
-        throw new TransactionError("signer returned an invalid Ed25519 signature");
-      }
-      return signed;
+      return checkedSignedTransaction(await signer.signTransaction({ payload }), message, this.vmProfile);
     }
     const signature = await signer.signMessage(message);
     if (!isValidEd25519Signature(signature)) {
@@ -1190,25 +1199,25 @@ export class XianClient {
 
     validateReceiptTiming(options, TransactionError);
     const submission = prepareSubmission(tx, this.vmProfile);
+    const { nonce, chi_supplied: chiSupplied } = tx.payload;
+    const identity = { nonce, chiSupplied, txHash: submission.prepared.txHash };
     try {
-      return await this.submitPrepared(tx, mode, submission, options);
+      return await this.submitPrepared(identity, mode, submission, options);
     } catch (error) {
       // The network may have the transaction, whatever failed since the broadcast.
       if (error instanceof XianClientError) {
-        Object.assign(error, { txHash: submission.prepared.txHash, nonce: tx.payload.nonce });
+        Object.assign(error, { txHash: identity.txHash, nonce });
       }
       throw error;
     }
   }
 
   private async submitPrepared(
-    tx: XianSignedTransaction,
+    identity: Parameters<typeof parseBroadcastResponse>[2],
     mode: BroadcastMode,
     { prepared, binaryBody }: ReturnType<typeof prepareSubmission>,
     options?: BroadcastTxOptions
   ): Promise<TransactionSubmission> {
-    const { nonce, chi_supplied: chiSupplied } = tx.payload;
-    const identity = { nonce, chiSupplied, txHash: prepared.txHash };
     let data: Record<string, unknown>;
     let submission: TransactionSubmission;
     try {

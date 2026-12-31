@@ -160,6 +160,10 @@ npm install @xian-tech/compiler
   have failed there.
 - `submission.receipt.success` is the result of the execution.
 
+When a signer supplies `getAddress()`, its address must match the sender
+both before and after network selection. A broadcast error carries the
+nonce and hash of the submitted transaction even if you reuse the input object.
+
 Use one client instance per key. The guide explains
 [nonces and uncertain outcomes](docs/GUIDE.md#nonces-and-uncertain-outcomes).
 

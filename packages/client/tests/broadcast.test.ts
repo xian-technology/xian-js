@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { TransactionError, TransportError, TxTimeoutError, XianClient } from "../src/index";
+import { Ed25519Signer, TransactionError, TransportError, TxTimeoutError, XianClient } from "../src/index";
 import { prepareTransaction } from "../src/transaction";
 import type { BroadcastMode, TransactionReceipt, XianSignedTransaction } from "../src/types";
 
@@ -22,7 +22,59 @@ const failedReceipt: TransactionReceipt = {
   success: false, txHash: localHash, message: "contract rejected", response: { result: {} }
 };
 
+describe("signer selection", () => {
+  const alice = new Ed25519Signer("2".repeat(64));
+  const payment = { payload: { ...tx.payload, sender: alice.address } };
+
+  it("allows adapters without an address but checks a supplied address before network selection", async () => {
+    const { client } = clientFor({});
+    const adapter = { forNetwork: vi.fn(async () => alice), signMessage: vi.fn() };
+    await expect(client.signTx(payment, { ...adapter, getAddress: () => tx.payload.sender }))
+      .rejects.toThrow("signer address");
+    expect(adapter.forNetwork).not.toHaveBeenCalled();
+    await expect(client.signTx(payment, adapter)).resolves.toEqual(await client.signTx(payment, alice));
+  });
+
+  it("checks the account returned by the network adapter before signing", async () => {
+    const { client } = clientFor({});
+    const other = new Ed25519Signer("3".repeat(64));
+    const sign = vi.spyOn(other, "signMessage");
+    const adapter = { getAddress: () => alice.address, forNetwork: async () => other, signMessage: vi.fn() };
+    await expect(client.signTx(payment, adapter)).rejects.toThrow("signer address");
+    expect(sign).not.toHaveBeenCalled();
+    await expect(client.signTx(payment, { ...adapter, forNetwork: async () => alice }))
+      .resolves.toEqual(await client.signTx(payment, alice));
+  });
+
+  it("rejects a changed account on the same adapter", async () => {
+    const { client } = clientFor({});
+    const adapter = {
+      getAddress: vi.fn().mockReturnValueOnce(alice.address).mockReturnValue(""),
+      async forNetwork() { return this; },
+      signMessage: vi.fn()
+    };
+    await expect(client.signTx(payment, adapter)).rejects.toThrow("signer address");
+    expect(adapter.signMessage).not.toHaveBeenCalled();
+  });
+
+  it("checks the account workflow against the payload that would be signed", async () => {
+    const { client } = clientFor({});
+    const request = { payload: { ...payment.payload, contract: "_accounts" } };
+    const pending = client.signTx(request, alice);
+    request.payload.contract = "currency";
+    await expect(pending).rejects.toThrow("account transition workflow");
+  });
+});
+
 describe("broadcast response and finality behavior", () => {
+  it("keeps the submitted nonce with the hash on a failed broadcast", async () => {
+    const { client } = clientFor({ result: { code: 0, hash: "0".repeat(64) } });
+    const signed = structuredClone(tx);
+    const pending = client.broadcastTx(signed);
+    signed.payload.nonce = 99;
+    await expect(pending).rejects.toMatchObject({ name: "RpcError", txHash: localHash, nonce: 7 });
+  });
+
   it.each([
     ["async", "broadcast_tx_async"], ["checktx", "broadcast_tx_sync"], ["commit", "broadcast_tx_commit"]
   ] as const)("uses the %s RPC method and canonical wire transaction", async (mode, method) => {

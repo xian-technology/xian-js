@@ -8,6 +8,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- The client checks that a network-selected signer has the intended
+  address before asking it to sign. It also checks the account workflow
+  against the original payload and keeps the submitted nonce on errors
+  if a caller changes the input while waiting.
 - Native live watches reject repeated or out-of-order match indexes
   before delivering any events from that transaction. A resumed
   `listEvents` call rejects malformed replies that previously looked
