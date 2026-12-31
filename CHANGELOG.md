@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Token balance queries keep slashes and segments like `/include_zero=true`
+  in an account name separate from the query options.
 - A failed WebSocket reconnect or subscription send no longer stops a
   live watch or throws an uncaught error from a background callback.
 - The client checks receipt wait times before signing or broadcasting.

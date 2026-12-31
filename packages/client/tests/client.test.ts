@@ -725,6 +725,26 @@ describe("@xian-tech/client", () => {
     });
   });
 
+  it.each([
+    ["alice", false, ""],
+    ["alice", true, "/include_zero=true"],
+    ["team/include_zero=true", false, "/include_zero=false"],
+    ["team/offset=9", false, "/include_zero=false"],
+    ["/team//treasury/", false, "/include_zero=false"],
+    ["team/include_zero=false", true, "/include_zero=true"]
+  ] as const)("separates balance account %s from includeZero=%s", async (address, includeZero, suffix) => {
+    let path: string | null = null;
+    const client = new XianClient({
+      rpcUrl: "http://127.0.0.1:26657",
+      fetchFn: async (input) => {
+        path = new URL(String(input)).searchParams.get("path");
+        return jsonResponse({ result: { response: { value: encodeBase64Utf8('{"items":[]}') } } });
+      }
+    });
+    await client.getTokenBalances(address, { limit: 3, offset: 2, includeZero });
+    expect(path).toBe(JSON.stringify(`/token_balances/${address}/limit=3/offset=2${suffix}`));
+  });
+
   it("reads indexed token balances through the BDS portfolio query", async () => {
     const fetchFn = vi.fn(async (input: string | URL) => {
       const url = new URL(String(input));

@@ -739,8 +739,9 @@ export class XianClient {
     const offset = clampOffset(options?.offset);
     const includeZero = options?.includeZero === true;
     let path = `/token_balances/${address}/limit=${limit}/offset=${offset}`;
-    if (includeZero) {
-      path += "/include_zero=true";
+    // A complete option suffix keeps account segments such as /include_zero=true literal.
+    if (includeZero || address.includes("/")) {
+      path += `/include_zero=${includeZero}`;
     }
 
     const data = await this.abciQuery(path);

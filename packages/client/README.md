@@ -68,6 +68,10 @@ row remains available as `raw`. Event consumers should read both `dataIndexed`
 returns `available: false`; an available index with no events returns an empty
 list with `available: true`.
 
+Pass the complete account name to `getTokenBalances`, including any
+slashes. The client sends all three pagination and balance options for
+such accounts so the node can distinguish them from the name.
+
 The client, compiler bridge, standalone wire codecs and transaction preparation default to `xian_vm_v2`. For an archived V1 test configuration, explicitly set `vmProfile: "xian_vm_v1"` or pass `"xian_vm_v1"` to the standalone helpers.
 Pass decimals as `fixed("1.25")` and integers above the safe-integer range
 as `bigint`. For user-entered nested JSON use `parseContractJson(text)`. It
