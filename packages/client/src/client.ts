@@ -1,3 +1,4 @@
+import { validateReceiptTiming } from "@xian-tech/types/internal/nonce-reservation";
 import { transactionFailureReason } from "@xian-tech/types";
 
 import { fetchResponse, MAX_RESPONSE_BYTES, readJsonResponse, readRpcErrorAnswer, withRequestDeadline } from "./transport.js";
@@ -1177,6 +1178,7 @@ export class XianClient {
       throw new TransactionError("mode must be one of: async, checktx, commit");
     }
 
+    validateReceiptTiming(options, TransactionError);
     const submission = prepareSubmission(tx, this.vmProfile);
     try {
       return await this.submitPrepared(tx, mode, submission, options);
@@ -1248,6 +1250,7 @@ export class XianClient {
   }
 
   async waitForTx(txHash: string, options?: WaitForTxOptions): Promise<TransactionReceipt> {
+    validateReceiptTiming(options, TransactionError);
     const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const pollIntervalMs = options?.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
     const deadline = Date.now() + timeoutMs;
@@ -1300,6 +1303,7 @@ export class XianClient {
     if (request.mode != null && !["async", "checktx", "commit"].includes(request.mode)) {
       throw new TransactionError("mode must be one of: async, checktx, commit");
     }
+    validateReceiptTiming(request, TransactionError);
     const broadcastOptions = {
       mode: request.mode,
       waitForTx: request.waitForTx,

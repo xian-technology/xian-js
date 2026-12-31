@@ -116,6 +116,21 @@ describe("provider request operation boundaries", () => {
     expect(client.broadcastTx).not.toHaveBeenCalled();
   });
 
+  it.each(["xian_sendTransaction", "xian_sendCall"])("checks receipt timing before %s signs or reserves", async (method) => {
+    const { provider, client } = fixture();
+    await provider.request({ method: "xian_connect" });
+    const intent = { contract: "currency", function: "transfer", kwargs: {} };
+    for (const timing of [{ timeoutMs: Infinity }, { pollIntervalMs: -1 }, { timeoutMs: "5" }]) {
+      await expect(provider.request({ method, params: { tx, intent, waitForTx: true, ...timing } }))
+        .rejects.toThrow(/timeoutMs|pollIntervalMs/);
+    }
+    expect(client.buildTx).not.toHaveBeenCalled();
+    expect(client.signTx).not.toHaveBeenCalled();
+    expect(client.broadcastTx).not.toHaveBeenCalled();
+    await provider.request({ method, params: { tx, intent, timeoutMs: 1, pollIntervalMs: 0 } });
+    expect(client.broadcastTx).toHaveBeenCalledOnce();
+  });
+
   it("keeps sendCall mode validation before chain/intent preparation", async () => {
     const { provider, client } = fixture();
     await provider.request({ method: "xian_connect" });

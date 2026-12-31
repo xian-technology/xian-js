@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- The client checks receipt wait times before signing or broadcasting.
+  Previously a payment could be sent before an invalid timeout caused an
+  immediate error or an indefinite wait.
 - Staking reads stop on invalid validator offsets and missing or repeated
   unbond entries. Previously a repeated page could double the pending
   amount or keep a wallet reading the same page.

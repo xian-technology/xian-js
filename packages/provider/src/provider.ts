@@ -1,3 +1,4 @@
+import { validateReceiptTiming } from "@xian-tech/types/internal/nonce-reservation";
 import {
   ProviderChainMismatchError,
   ProviderDisconnectedError,
@@ -486,6 +487,7 @@ export class InMemoryXianProvider implements XianProvider {
       throw new TypeError("provider client is required for xian_sendTransaction");
     }
     const { tx, mode, waitForTx, timeoutMs, pollIntervalMs } = firstParamObject(args.params);
+    validateReceiptTiming({ timeoutMs, pollIntervalMs }, TypeError);
     const unsignedTx = tx as XianUnsignedTransaction;
     await this.requireTransactionChain(unsignedTx);
     const signedTx = await this.options.client.signTx(
@@ -512,6 +514,7 @@ export class InMemoryXianProvider implements XianProvider {
     if (mode != null && !["async", "checktx", "commit"].includes(String(mode))) {
       throw new TypeError("mode must be one of: async, checktx, commit");
     }
+    validateReceiptTiming({ timeoutMs, pollIntervalMs }, TypeError);
     const transactionIntent = intent as XianTransactionIntent;
     const chainId = await this.ensureChainId();
     if (transactionIntent.chainId && transactionIntent.chainId !== chainId) {

@@ -169,6 +169,8 @@ accepted, so it should not be used as an automatic retry mechanism.
 An error after the broadcast carries `txHash` and `nonce` (`XianClientError`).
 With `waitForTx`, a lost answer does not end the call: the client looks for the
 receipt until `timeoutMs` and throws the original error only when there is none.
+Use a finite, positive `timeoutMs` and a finite, non-negative `pollIntervalMs`.
+The client rejects invalid receipt timing before signing or sending.
 
 To retry, pass the same signed transaction to `broadcastTx` again. It runs at
 most once. When it already ran, the node refuses it because its own nonce is

@@ -164,6 +164,7 @@ describe("the staking of an account", () => {
   it.each([
     [{ unbonds: [unbond(1)], next_cursor: 3 }, { unbonds: [unbond(1)], next_cursor: null }],
     [{ unbonds: [unbond(1)], next_cursor: 3 }, { unbonds: [unbond(4)], next_cursor: null }],
+    [{ unbonds: [unbond(1)], next_cursor: 3 }, { unbonds: [], next_cursor: null }],
     [{ unbonds: [unbond(1)], next_cursor: 1 }],
     [{ unbonds: [unbond(2), unbond(2)], next_cursor: null }],
     [{ unbonds: [unbond(3), unbond(1)], next_cursor: null }],

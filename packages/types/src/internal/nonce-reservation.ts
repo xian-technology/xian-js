@@ -34,6 +34,20 @@ interface NonceState {
   quarantined?: bigint;
 }
 
+/** Reject malformed receipt waits before reserving a nonce. A broadcast error would quarantine it. */
+export function validateReceiptTiming(
+  options: { timeoutMs?: unknown; pollIntervalMs?: unknown } | undefined,
+  ErrorType: new (message: string) => Error
+): void {
+  const { timeoutMs, pollIntervalMs } = options ?? {};
+  if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || (timeoutMs as number) <= 0)) {
+    throw new ErrorType("timeoutMs must be finite and positive");
+  }
+  if (pollIntervalMs !== undefined && (!Number.isFinite(pollIntervalMs) || (pollIntervalMs as number) < 0)) {
+    throw new ErrorType("pollIntervalMs must be finite and non-negative");
+  }
+}
+
 function scopeKey(scope: NonceScope): string {
   return `${scope.chainId.length}:${scope.chainId}:${scope.sender}`;
 }

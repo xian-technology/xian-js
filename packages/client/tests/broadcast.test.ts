@@ -231,6 +231,44 @@ describe("broadcast response and finality behavior", () => {
     });
   });
 
+  it.each([
+    { timeoutMs: Number.NaN }, { timeoutMs: Infinity }, { timeoutMs: 0 }, { timeoutMs: -1 },
+    { pollIntervalMs: Number.NaN }, { pollIntervalMs: Infinity }, { pollIntervalMs: -1 }
+  ])("rejects invalid receipt timing before broadcasting (%#)", async (timing) => {
+    const { client, fetchFn } = clientFor({ result: { hash: localHash, code: 0 } });
+    vi.spyOn(client, "waitForTx").mockResolvedValue(failedReceipt);
+    await expect(client.broadcastTx(tx, { waitForTx: true, ...timing })).rejects.toBeInstanceOf(TransactionError);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("validates the timeout before signing or recording a prepared payment", async () => {
+    const { client, fetchFn } = clientFor({ result: { hash: localHash, code: 0 } });
+    const signMessage = vi.fn(() => tx.metadata.signature);
+    const onPreparedTransaction = vi.fn();
+    const sender = tx.payload.sender;
+    await expect(client.sendTx({
+      sender, signer: { getAddress: () => sender, signMessage }, chainId: "local", nonce: 7,
+      contract: "currency", function: "transfer", kwargs: tx.payload.kwargs, chi: 100,
+      onPreparedTransaction, waitForTx: true, timeoutMs: Number.NaN
+    })).rejects.toBeInstanceOf(TransactionError);
+    expect(signMessage).not.toHaveBeenCalled();
+    expect(onPreparedTransaction).not.toHaveBeenCalled();
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("accepts a positive timeout and zero delay between polls", async () => {
+    const { client } = clientFor({ result: { hash: localHash, code: 0 } });
+    vi.spyOn(client, "waitForTx").mockResolvedValue(failedReceipt);
+    const submission = await client.broadcastTx(tx, { waitForTx: true, timeoutMs: 1, pollIntervalMs: 0 });
+    expect(submission.finalized).toBe(true);
+  });
+
+  it("rejects an invalid direct receipt deadline before polling", async () => {
+    const { client, fetchFn } = clientFor({});
+    await expect(client.waitForTx(localHash, { timeoutMs: Number.NaN })).rejects.toBeInstanceOf(TransactionError);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it("preserves finality error identity", async () => {
     const { client } = clientFor({ result: { hash: localHash, code: 0 } });
     const failure = new TxTimeoutError("deadline");
