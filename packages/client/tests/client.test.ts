@@ -1778,7 +1778,7 @@ describe("native indexed event subscriptions", () => {
     await reply({});
     const events = [
       { type: "StateChange", attributes: [] },
-      ...["eve", "bob", "bob"].map((to) => ({
+      ...["bob", "eve", "bob"].map((to) => ({
         type: "Transfer",
         attributes: [
           { key: "contract", value: "currency", index: true },
@@ -1797,7 +1797,7 @@ describe("native indexed event subscriptions", () => {
         }
       }
     });
-    await reply(transaction([1, 2]));
+    await reply(transaction([0, 2]));
     const hit = {
       type: "contract_event",
       contract: "currency",
@@ -1810,9 +1810,11 @@ describe("native indexed event subscriptions", () => {
     expect(onError).not.toHaveBeenCalled();
     await reply(transaction());
     await reply(transaction([3]));
+    await reply(transaction([0, 0]));
+    await reply(transaction([2, 0]));
     await socket.message(JSON.stringify({ id: request.id, error: { message: "invalid query" } }));
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(3));
     expect(listener).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(5));
     await sub.unsubscribe();
     expect(socket.closeCalls).toBe(1);
   });

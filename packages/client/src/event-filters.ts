@@ -98,7 +98,8 @@ function matchingEvents(tx: unknown) {
   if (!record(tx) || !record(tx.result) || !Array.isArray(tx.result.events))
     throw new RpcError("missing transaction events");
   const indexes = tx.matchedEventIndexes;
-  if (!Array.isArray(indexes) || !indexes.length || !indexes.every(Number.isSafeInteger))
+  if (!Array.isArray(indexes) || !indexes.length ||
+      !indexes.every((index, i) => Number.isSafeInteger(index) && index > (indexes[i - 1] ?? -1)))
     throw new RpcError("missing or invalid matching event indexes");
   const entries = tx.result.events.map(attributes).filter((entry) => entry !== undefined);
   return { entries, indexes };

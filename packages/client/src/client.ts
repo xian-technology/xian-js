@@ -954,10 +954,9 @@ export class XianClient {
     const afterId = eventCursor(options?.afterId);
     const cursor = afterId == null ? `offset=${offset}` : `after_id=${afterId}`;
     const rows = await this.abciValue<unknown>(`/events/${contract}/${event}/${cursor}/limit=${limit}`);
-    if (afterId !== null && Array.isArray(rows)) {
-      return eventPageItems(rows, this.vmProfile, afterId);
-    }
-    return normalizeIndexedEvents(rows, this.vmProfile);
+    if (afterId === null) return normalizeIndexedEvents(rows, this.vmProfile);
+    if (!Array.isArray(rows)) throw new AbciError("The node returned no event list.", rows);
+    return eventPageItems(rows, this.vmProfile, afterId);
   }
 
   /**

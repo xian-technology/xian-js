@@ -61,6 +61,11 @@ describe("filtered event pages", () => {
 });
 
 describe("resuming unfiltered event history", () => {
+  it("does not mistake a malformed result for the end of the stream", async () => {
+    const client = indexedClient({ items: [{ id: 5 }] });
+    await expect(client.listEvents("currency", "Transfer", { afterId: 4 })).rejects.toThrow(AbciError);
+  });
+
   it.each([
     [4, 5], [5, 5], [6, 5], [5, null], [5, true], [5, { __big_int__: "9007199254740992" }]
   ])("rejects a page with IDs %s and %s after 4", async (first, second) => {

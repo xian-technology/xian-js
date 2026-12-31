@@ -8,6 +8,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Native live watches reject repeated or out-of-order match indexes
+  before delivering any events from that transaction. A resumed
+  `listEvents` call rejects malformed replies that previously looked
+  like the end of history.
 - Resumed event reads reject unsafe cursors and stale or out-of-order
   rows. An invalid cursor could silently switch to newest-first data.
 - Token balance queries keep slashes and segments like `/include_zero=true`
