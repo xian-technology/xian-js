@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Resumed event reads reject unsafe cursors and stale or out-of-order
+  rows. An invalid cursor could silently switch to newest-first data.
 - Token balance queries keep slashes and segments like `/include_zero=true`
   in an account name separate from the query options.
 - A failed WebSocket reconnect or subscription send no longer stops a

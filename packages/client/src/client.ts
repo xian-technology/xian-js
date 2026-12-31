@@ -273,7 +273,15 @@ function normalizeIndexedEvents(value: unknown, profile: XianVmProfile): XianInd
     : [];
 }
 
-function eventPageItems(rows: unknown[], profile: XianVmProfile, afterId: number, scannedId: number): XianIndexedEvent[] {
+function eventCursor(value: number | undefined): number | null {
+  const cursor = normalizeMaybeInteger(value);
+  if (value != null && cursor === null) throw new RangeError("afterId must be a safe integer");
+  return cursor;
+}
+
+function eventPageItems(
+  rows: unknown[], profile: XianVmProfile, afterId: number, scannedId = Number.MAX_SAFE_INTEGER
+): XianIndexedEvent[] {
   let previous = afterId;
   return rows.map((row) => {
     const item = normalizeIndexedEvent(rpcFields(row), profile);
@@ -940,14 +948,13 @@ export class XianClient {
   ): Promise<XianIndexedEvent[]> {
     const limit = pageLimit(options);
     const offset = pageOffset(options);
-    const afterId = normalizeMaybeInteger(options?.afterId);
+    const afterId = eventCursor(options?.afterId);
     const cursor = afterId == null ? `offset=${offset}` : `after_id=${afterId}`;
-    return normalizeIndexedEvents(
-      await this.abciValue<unknown>(
-        `/events/${contract}/${event}/${cursor}/limit=${limit}`
-      ),
-      this.vmProfile
-    );
+    const rows = await this.abciValue<unknown>(`/events/${contract}/${event}/${cursor}/limit=${limit}`);
+    if (afterId !== null && Array.isArray(rows)) {
+      return eventPageItems(rows, this.vmProfile, afterId);
+    }
+    return normalizeIndexedEvents(rows, this.vmProfile);
   }
 
   /**
@@ -962,7 +969,7 @@ export class XianClient {
     options: Pick<XianEventListOptions, "limit" | "afterId"> = {}
   ): Promise<XianEventPage> {
     const selector = bytesToHex(utf8ToBytes(JSON.stringify([contract, event, filters])));
-    const { afterId = 0 } = options;
+    const afterId = eventCursor(options.afterId) ?? 0;
     const page = asRecord(await this.abciValue<unknown>(
       `/event_page/${selector}/limit=${pageLimit(options)}/after_id=${afterId}`
     ));

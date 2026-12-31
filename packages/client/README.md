@@ -72,6 +72,10 @@ Pass the complete account name to `getTokenBalances`, including any
 slashes. The client sends all three pagination and balance options for
 such accounts so the node can distinguish them from the name.
 
+To resume an event history, pass the last ID as `afterId` to `listEvents`.
+It must be a safe integer. The client checks the entire forward page for
+increasing IDs before returning it. Gaps between IDs are allowed.
+
 The client, compiler bridge, standalone wire codecs and transaction preparation default to `xian_vm_v2`. For an archived V1 test configuration, explicitly set `vmProfile: "xian_vm_v1"` or pass `"xian_vm_v1"` to the standalone helpers.
 Pass decimals as `fixed("1.25")` and integers above the safe-integer range
 as `bigint`. For user-entered nested JSON use `parseContractJson(text)`. It
