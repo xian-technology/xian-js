@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- A failed WebSocket reconnect or subscription send no longer stops a
+  live watch or throws an uncaught error from a background callback.
 - The client checks receipt wait times before signing or broadcasting.
   Previously a payment could be sent before an invalid timeout caused an
   immediate error or an indefinite wait.

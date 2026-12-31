@@ -110,7 +110,10 @@ const payments = client.watch.events(
 await payments.unsubscribe();
 ```
 
-Live subscriptions do not replay missed events.
+Live subscriptions reconnect automatically but do not replay missed events.
+If opening a replacement socket or sending the subscription fails, the
+client calls `onError` and retries after 500 ms. Calling `unsubscribe()`
+stops retries.
 
 ### Plan a swap
 

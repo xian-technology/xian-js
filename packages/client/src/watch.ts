@@ -26,7 +26,6 @@ interface ManagedSubscriptionOptions<TMessage> {
   decode?(message: unknown): unknown[];
   shouldHandle(message: unknown): message is TMessage;
   onMessage(message: TMessage): void | Promise<void>;
-  /** Optional callback for malformed/unparseable messages. */
   onError?(error: Error): void;
 }
 
@@ -65,16 +64,44 @@ class ManagedSubscription<TMessage> implements WatchSubscription {
     this.connect();
   }
 
-  private connect(): void {
-    if (this.closed) {
-      return;
+  private async reportError(error: unknown): Promise<void> {
+    try {
+      await this.options.onError?.(error instanceof Error ? error : new Error(String(error)));
+    } catch {
+      // An error handler must not break reconnects or cause an unhandled rejection.
     }
+  }
 
+  private scheduleReconnect(): void {
+    if (this.closed) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      try {
+        this.connect();
+      } catch (error) {
+        void this.reportError(error);
+        this.scheduleReconnect();
+      }
+    }, 500);
+  }
+
+  private connect(): void {
     const socket = this.options.webSocketFactory(this.options.url);
     this.socket = socket;
     socket.onopen = () => {
-      if (this.socket === socket && this.options.subscribeMessage) {
+      if (this.socket !== socket || !this.options.subscribeMessage) return;
+      try {
         socket.send(JSON.stringify(this.options.subscribeMessage));
+      } catch (error) {
+        if (this.socket !== socket) return;
+        this.socket = null;
+        try {
+          socket.close();
+        } catch {
+          // The failed transport may already be gone.
+        }
+        void this.reportError(error);
+        this.scheduleReconnect();
       }
     };
     socket.onerror = () => {};
@@ -83,26 +110,11 @@ class ManagedSubscription<TMessage> implements WatchSubscription {
         return;
       }
       this.socket = null;
-      this.reconnectTimer = setTimeout(() => {
-        this.reconnectTimer = null;
-        this.connect();
-      }, 500);
+      this.scheduleReconnect();
     };
     socket.onmessage = (event) => {
-      // handleMessage may throw on unparseable payloads or if the user's
-      // onMessage handler rejects. Returning the promise as `void` makes
-      // those failures become unhandledrejection events, which is
-      // process-terminating in Node. Swallow them here and surface via the
-      // optional onError callback instead.
-      this.handleMessage(socket, event.data).catch((err: unknown) => {
-        if (this.socket !== socket) return;
-        const error =
-          err instanceof Error ? err : new Error(String(err));
-        try {
-          this.options.onError?.(error);
-        } catch {
-          // User-provided onError threw; nothing safe to do here.
-        }
+      this.handleMessage(socket, event.data).catch((error: unknown) => {
+        if (this.socket === socket) void this.reportError(error);
       });
     };
   }

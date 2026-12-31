@@ -1597,17 +1597,86 @@ describe("native indexed event subscriptions", () => {
   function fixture() {
     const sent: string[] = [];
     const sockets: FakeSocket[] = [];
+    const webSocketFactory = vi.fn((url: string) => {
+      const socket = new FakeSocket(url, sent);
+      sockets.push(socket);
+      return socket;
+    });
     const client = new XianClient({
       rpcUrl: "https://node.example/rpc/",
       dashboardUrl: "http://dashboard.example",
-      webSocketFactory(url) {
-        const socket = new FakeSocket(url, sent);
-        sockets.push(socket);
-        return socket;
-      }
+      webSocketFactory
     });
-    return { client, sockets, sent };
+    return { client, sockets, sent, webSocketFactory };
   }
+
+  it("recovers if the socket factory fails during a reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, sockets, sent, webSocketFactory } = fixture();
+      const onError = vi.fn(() => { throw new Error("failed reporting"); });
+      const sub = client.watch.state("currency.balances:tip", vi.fn(), { onError });
+      sockets[0]!.open();
+      sockets[0]!.onclose?.({} as CloseEvent);
+      const offline = new Error("offline");
+      webSocketFactory.mockImplementationOnce(() => { throw offline; });
+      vi.advanceTimersByTime(499);
+      expect(webSocketFactory).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(onError).toHaveBeenCalledExactlyOnceWith(offline);
+      vi.advanceTimersByTime(500);
+      sockets[1]!.open();
+      expect(sent).toEqual([sent[0], sent[0]]);
+      await sub.unsubscribe();
+      vi.advanceTimersByTime(1000);
+      expect(webSocketFactory).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("replaces a socket that cannot send the subscription and ignores its late close", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, sockets, sent } = fixture();
+      const onError = vi.fn();
+      const sub = client.watch.events(
+        { contract: "currency", event: "Transfer", filters: { to: "tip" } }, vi.fn(), { onError }
+      );
+      const failed = sockets[0]!;
+      failed.send = () => { throw new Error("connection lost"); };
+      failed.open();
+      expect(onError).toHaveBeenCalledExactlyOnceWith(new Error("connection lost"));
+      expect(failed.closeCalls).toBe(1);
+      vi.advanceTimersByTime(500);
+      sockets[1]!.open();
+      expect(sent).toHaveLength(1);
+      expect(JSON.parse(sent[0]!).params.query).toContain("Transfer.to='tip'");
+      failed.onclose?.({} as CloseEvent);
+      vi.advanceTimersByTime(1000);
+      expect(sockets).toHaveLength(2);
+      await sub.unsubscribe();
+      expect(sockets[1]!.closeCalls).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("respects unsubscribe from an error handler during reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, sockets, webSocketFactory } = fixture();
+      const onError = vi.fn(() => { void sub.unsubscribe(); });
+      const sub = client.watch.blocks(vi.fn(), { onError });
+      sockets[0]!.onclose?.({} as CloseEvent);
+      webSocketFactory.mockImplementationOnce(() => { throw new Error("offline"); });
+      vi.advanceTimersByTime(500);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("retains dashboard wildcards and uses the node for exact events without a dashboard", async () => {
     const { client, sockets, sent } = fixture();
