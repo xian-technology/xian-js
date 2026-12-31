@@ -810,6 +810,17 @@ describe("@xian-tech/client", () => {
     });
   });
 
+  it("uses default balance options for an empty portfolio with a slash account", async () => {
+    const client = new XianClient({ rpcUrl: "http://127.0.0.1:26657" });
+    const read = vi.spyOn(client, "abciQuery").mockResolvedValue({
+      result: { response: { value: encodeBase64Utf8('{"available":false}') } }
+    });
+    expect(await client.getTokenBalances("team/treasury")).toEqual({
+      address: "team/treasury", limit: 100, offset: 0, items: [], available: false, total: 0
+    });
+    expect(read).toHaveBeenCalledWith("/token_balances/team/treasury/limit=100/offset=0/include_zero=false");
+  });
+
   it("exposes raw ABCI values and contract variable metadata", async () => {
     const fetchFn = vi.fn(async (input: string | URL) => {
       const url = new URL(String(input));
@@ -1638,6 +1649,8 @@ describe("native indexed event subscriptions", () => {
       const sub = client.watch.state("currency.balances:tip", vi.fn(), { onError });
       sockets[0]!.open();
       sockets[0]!.onclose?.({} as CloseEvent);
+      sockets[0]!.open();
+      expect(sent).toHaveLength(1);
       const offline = new Error("offline");
       webSocketFactory.mockImplementationOnce(() => { throw offline; });
       vi.advanceTimersByTime(499);
@@ -1692,6 +1705,25 @@ describe("native indexed event subscriptions", () => {
       webSocketFactory.mockImplementationOnce(() => { throw new Error("offline"); });
       vi.advanceTimersByTime(500);
       expect(onError).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels the pending retry after a close during send", async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, sockets } = fixture();
+      const sub = client.watch.state("currency.balances:tip", vi.fn());
+      const socket = sockets[0]!;
+      socket.send = () => {
+        socket.onclose?.({} as CloseEvent);
+        throw new Error("already closed");
+      };
+      socket.open();
+      expect(vi.getTimerCount()).toBe(1);
+      await sub.unsubscribe();
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();

@@ -265,6 +265,22 @@ function normalizeDexCandle(item: Record<string, unknown>): XianDexCandle {
   };
 }
 
+function normalizeTokenBalances(rows: unknown): XianTokenBalance[] {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((item): item is Record<string, unknown> => item != null && typeof item === "object")
+    .map((item) => ({
+      contract: String(item.contract ?? ""),
+      balance: normalizeMaybeDecimalText(item.balance),
+      name: normalizeMaybeString(item.name),
+      symbol: normalizeMaybeString(item.symbol),
+      logoUrl: normalizeMaybeString(item.logo_url),
+      lastTxHash: normalizeMaybeString(item.last_tx_hash),
+      lastBlockHeight: normalizeMaybeXianNumber(item.last_block_height),
+      updatedAt: normalizeMaybeString(item.updated_at)
+    }));
+}
+
 function normalizeIndexedEvents(value: unknown, profile: XianVmProfile): XianIndexedEvent[] {
   return Array.isArray(value)
     ? value
@@ -755,20 +771,7 @@ export class XianClient {
     const data = await this.abciQuery(path);
     const value = this.decodeAbciValue(asRecord(asRecord(data.result).response).value);
     const payload = asRecord(value);
-    const items = Array.isArray(payload.items)
-      ? payload.items
-          .filter((item): item is Record<string, unknown> => item != null && typeof item === "object")
-          .map((item): XianTokenBalance => ({
-            contract: String(item.contract ?? ""),
-            balance: normalizeMaybeDecimalText(item.balance),
-            name: normalizeMaybeString(item.name),
-            symbol: normalizeMaybeString(item.symbol),
-            logoUrl: normalizeMaybeString(item.logo_url),
-            lastTxHash: normalizeMaybeString(item.last_tx_hash),
-            lastBlockHeight: normalizeMaybeXianNumber(item.last_block_height),
-            updatedAt: normalizeMaybeString(item.updated_at)
-          }))
-      : [];
+    const items = normalizeTokenBalances(payload.items);
 
     return {
       available: payload.available !== false,
