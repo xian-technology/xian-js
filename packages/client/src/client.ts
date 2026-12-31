@@ -759,8 +759,8 @@ export class XianClient {
     address: string,
     options?: GetTokenBalancesOptions
   ): Promise<XianTokenBalancesResult> {
-    const limit = clampPageSize(options?.limit, 100);
-    const offset = clampOffset(options?.offset);
+    const limit = pageLimit(options);
+    const offset = pageOffset(options);
     const includeZero = options?.includeZero === true;
     let path = `/token_balances/${address}/limit=${limit}/offset=${offset}`;
     // A complete option suffix keeps account segments such as /include_zero=true literal.
