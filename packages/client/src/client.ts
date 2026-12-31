@@ -272,6 +272,18 @@ function normalizeIndexedEvents(value: unknown, profile: XianVmProfile): XianInd
     : [];
 }
 
+function eventPageItems(rows: unknown[], profile: XianVmProfile, afterId: number, scannedId: number): XianIndexedEvent[] {
+  let previous = afterId;
+  return rows.map((row) => {
+    const item = normalizeIndexedEvent(rpcFields(row), profile);
+    if (item.id === null || item.id <= previous || item.id > scannedId) {
+      throw new AbciError("Invalid event ID in the scanned range.", row);
+    }
+    previous = item.id;
+    return item;
+  });
+}
+
 function normalizeDexCandles(value: unknown): XianDexCandle[] {
   const items = Array.isArray(value)
     ? value
@@ -945,20 +957,24 @@ export class XianClient {
     contract: string,
     event: string,
     filters: Record<string, string>,
-    options?: Pick<XianEventListOptions, "limit" | "afterId">
+    options: Pick<XianEventListOptions, "limit" | "afterId"> = {}
   ): Promise<XianEventPage> {
     const selector = bytesToHex(utf8ToBytes(JSON.stringify([contract, event, filters])));
+    const { afterId = 0 } = options;
     const page = asRecord(await this.abciValue<unknown>(
-      `/event_page/${selector}/limit=${pageLimit(options)}/after_id=${options?.afterId ?? 0}`
+      `/event_page/${selector}/limit=${pageLimit(options)}/after_id=${afterId}`
     ));
-    if (!Array.isArray(page.items) || typeof page.scanned_id !== "number") {
+    const { items, scanned_id: scannedId, full } = page;
+    if (
+      !Array.isArray(items) || typeof scannedId !== "number" ||
+      !Number.isSafeInteger(scannedId) || typeof full !== "boolean"
+    ) {
       throw new AbciError("The node returned no event page.", page);
     }
-    return {
-      items: normalizeIndexedEvents(page.items, this.vmProfile),
-      scannedId: page.scanned_id,
-      full: page.full === true
-    };
+    if (scannedId < afterId || (full && scannedId === afterId)) {
+      throw new AbciError("Event page cursor did not advance.", page);
+    }
+    return { items: eventPageItems(items, this.vmProfile, afterId, scannedId), scannedId, full };
   }
 
   async getRecentEvents(options?: XianPageOptions): Promise<XianRecentEventsResult> {

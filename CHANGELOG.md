@@ -6,6 +6,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Fixed
+
+- Filtered event pages reject stalled or invalid cursors and repeated or
+  out-of-range events. A stale page could make a wallet count a staking
+  reward twice.
+
 ## 0.9.0 - 2026-12-30
 
 ### Breaking
