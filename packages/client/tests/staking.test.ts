@@ -61,8 +61,9 @@ function node({ validators = [], positions = {}, unbonds = [], policy = POLICY, 
         stale = false;
         throw new Error("Invalid or stale unbond cursor.");
       }
-      const { items, next_cursor } = slice(unbonds, cursor, 100);
-      return { unbonds: items, next_cursor };
+      const start = cursor === null ? 0 : unbonds.findIndex((entry) => entry.unbond_id === cursor);
+      const end = start + 100;
+      return { unbonds: unbonds.slice(start, end), next_cursor: unbonds[end]?.unbond_id ?? null };
     }
   };
   return {
@@ -153,6 +154,44 @@ describe("the staking of an account", () => {
     expect(overview.leaving).toHaveLength(230);
     expect(overview.totals.leaving).toBe("230");
   });
+
+  it("follows the next unbond ID across gaps, not its index in the list", async () => {
+    const unbonds = Array.from({ length: 102 }, (_, index) => unbond(10 * index + 3));
+    const overview = await read({ validators: [validator(id(1))], unbonds });
+    expect(overview.leaving.map(({ id }) => id)).toEqual(unbonds.map((entry) => entry.unbond_id));
+  });
+
+  it.each([
+    [{ unbonds: [unbond(1)], next_cursor: 3 }, { unbonds: [unbond(1)], next_cursor: null }],
+    [{ unbonds: [unbond(1)], next_cursor: 3 }, { unbonds: [unbond(4)], next_cursor: null }],
+    [{ unbonds: [unbond(1)], next_cursor: 1 }],
+    [{ unbonds: [unbond(2), unbond(2)], next_cursor: null }],
+    [{ unbonds: [unbond(3), unbond(1)], next_cursor: null }],
+    [{ unbonds: [unbond(1)] }],
+    [{ unbonds: [unbond(0)], next_cursor: null }],
+  ])("rejects repeated or incomplete unbonds before totaling them (%#)", async (...pages) => {
+    const chain = node({ validators: [validator(id(1))] });
+    const answer = chain.call.getMockImplementation()!;
+    chain.call.mockImplementation(async (request) => {
+      if (request.function !== "get_pending_unbond_page") return answer(request);
+      if (pages.length === 0) throw new Error("Fetched past an invalid page");
+      return pages.shift();
+    });
+    await expect(stakingOverview(chain as never, ME)).rejects.toThrow("cannot read");
+  });
+
+  it.each([undefined, 0, 2, 1.5, "1", Number.MAX_SAFE_INTEGER + 1])(
+    "stops on an invalid next validator offset %s", async (cursor) => {
+      const chain = node();
+      const answer = chain.call.getMockImplementation()!;
+      chain.call.mockImplementation(async (request) => {
+        if (request.function !== "get_validators_page") return answer(request);
+        if (request.kwargs.cursor !== null) throw new Error("Fetched past an invalid page");
+        return { validators: [validator(id(1))], next_cursor: cursor };
+      });
+      await expect(stakingOverview(chain as never, ME)).rejects.toThrow("cannot read");
+    }
+  );
 
   it("starts over when the waiting entries change while it reads them", async () => {
     const overview = await read({ stale: true, validators: [validator(id(1))], unbonds: Array.from({ length: 130 }, (_, index) => unbond(index + 1)) });

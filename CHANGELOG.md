@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Staking reads stop on invalid validator offsets and missing or repeated
+  unbond entries. Previously a repeated page could double the pending
+  amount or keep a wallet reading the same page.
 - Filtered event pages reject stalled or invalid cursors and repeated or
   out-of-range events. A stale page could make a wallet count a staking
   reward twice.

@@ -143,13 +143,21 @@ function readTerms(policy: Record<string, unknown>): StakingTerms {
   };
 }
 
+function nextCursor(page: Record<string, unknown>, previous: number): number | null {
+  const next = page.next_cursor;
+  if (next === null) return null;
+  if (typeof next !== "number" || !Number.isSafeInteger(next) || next <= previous) throw unreadable("cursor");
+  return next;
+}
+
 async function validatorRecords(client: StakingClient): Promise<Record<string, unknown>[]> {
   const records: Record<string, unknown>[] = [];
-  let cursor: unknown = null;
+  let cursor: number | null = null;
   do {
     const page = asRecord(await ask(client, "get_validators_page", { cursor, limit: VALIDATORS_PER_PAGE }));
     records.push(...asList(page.validators));
-    cursor = page.next_cursor ?? null;
+    cursor = nextCursor(page, cursor ?? 0);
+    if (cursor !== null && cursor !== records.length) throw unreadable("validator offset");
   } while (cursor !== null);
   return records;
 }
@@ -175,16 +183,29 @@ async function stakePositions(client: StakingClient, account: string, known: Map
   return positions;
 }
 
+/** Unbonds form a linked list. The next cursor is the first ID of the next page, with gaps for other owners and claims. */
+function appendUnbonds(entries: Record<string, unknown>[], page: Record<string, unknown>, cursor: number | null): number | null {
+  const items = asList(page.unbonds);
+  if (cursor !== null && items[0]?.unbond_id !== cursor) throw unreadable("unbond cursor");
+  let previous = 0;
+  for (const entry of items) {
+    const id = entry.unbond_id;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= previous) throw unreadable("unbond ID");
+    previous = id;
+    entries.push(entry);
+  }
+  return nextCursor(page, previous);
+}
+
 /** All waiting entries. One that is moved out while they are read makes the place in the list invalid: then read them again. */
 async function waitingEntries(client: StakingClient, account: string): Promise<Record<string, unknown>[]> {
   for (let attempt = 1; ; attempt++) {
     const entries: Record<string, unknown>[] = [];
-    let cursor: unknown = null;
+    let cursor: number | null = null;
     try {
       do {
         const page = asRecord(await ask(client, "get_pending_unbond_page", { owner: account, cursor }));
-        entries.push(...asList(page.unbonds));
-        cursor = page.next_cursor ?? null;
+        cursor = appendUnbonds(entries, page, cursor);
       } while (cursor !== null);
       return entries;
     } catch (error) {
@@ -195,7 +216,7 @@ async function waitingEntries(client: StakingClient, account: string): Promise<R
 
 function readLeaving(entry: Record<string, unknown>, known: Map<string, StakingValidator>): LeavingStake {
   const validator = known.get(entry.validator as string);
-  if (!validator || !Number.isSafeInteger(entry.unbond_id) || !Number.isSafeInteger(entry.unbonding_period_days)) throw unreadable("entry");
+  if (!validator || !Number.isSafeInteger(entry.unbonding_period_days)) throw unreadable("entry");
   return {
     id: entry.unbond_id as number,
     validator,
