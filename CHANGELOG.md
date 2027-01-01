@@ -6,11 +6,26 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Breaking
+
+- TypeScript wallets that read `PrivatePaymentReview.chiRate` must also
+  handle decimal strings. The review uses a string when the wallet gives
+  the SDK a `bigint` rate. Keep those digits exact when calculating fees.
+
+### Added
+
+- Wallets can read the fee mode, rate and transaction limit from a completed
+  simulation or query the committed policy before simulating. The client
+  calculates both the execution fee and the full reservation in XIAN
+  without rounding through a floating-point number.
+- Private wallet integrations can distinguish a confirmed refusal from an
+  unknown outcome and show a safe message for each.
+
 ### Fixed
 
-- Private payments show predefined refusal messages and keep the original
-  transaction available for status checks when the outcome is uncertain.
-  Node and engine details stay out of those messages.
+- Private payments keep the original transaction available for status
+  checks after a lost reply. A later error before signing no longer
+  points to the previous transaction.
 - Staking uses the network's fee mode for Max and fee warnings. Wallets can
   keep large rates exact when checking staking and private payment balances.
 - The Xian DEX planners refuse supplied quotes that use the same pool twice,
@@ -47,9 +62,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Added
 
-- The client reads public fees from completed simulations and can query the
-  committed policy before a simulation. Wallets can calculate the execution
-  fee and reserve the full chi budget in XIAN without rounding through a float.
 - Xian Names (`names.xian.technology`) is one of `XIAN_APPS`, the apps that wallets show.
 - Names can be bought forever: `nameCalls.register` and `nameCalls.renew` take `"forever"`,
   `nameOffer` tells its price in `foreverPrice`, and `namePrice` gives the price of a choice.
