@@ -14,6 +14,10 @@ The package provides
   shapes and fee-on-transfer behavior;
 - an exact adapter for fresh chains using the V2 numeric profile.
 
+The Xian V1 and V2 planners require a different pool at every hop. This also
+applies to quotes supplied by callers. A route may return to its starting
+token through distinct pools, but cannot use a pool again in either direction.
+
 ## Exact amounts on V2
 
 Pass token amounts, pool reserves and allowances as decimal strings. Read

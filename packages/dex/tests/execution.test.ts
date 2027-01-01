@@ -100,6 +100,21 @@ describe("canonical Xian DEX v1 adapter", () => {
     expect(plan.supportingFeeOnTransfer).toBe(true);
   });
 
+  it("accepts a distinct-pool cycle but refuses a supplied quote reusing its first pool", () => {
+    const close = { ...quote.hops[0]!, pairId: 3, fromToken: "c", toToken: "a" };
+    const cycle = { ...quote, hops: [...quote.hops, close], path: [1, 2, 3] };
+    const options = { recipient: "agent", slippageBps: 50, deadline: deadlineFromNow(10, 0) };
+    const swap = planXianDexV1ExactInSwap({ ...options, quote: cycle });
+    expect(swap.call.kwargs.path).toEqual([1, 2, 3]);
+    expect(() =>
+      planXianDexV1ExactInExecution({
+        ...options,
+        allowance: 0,
+        quote: { ...cycle, hops: [...cycle.hops, quote.hops[0]!], path: [1, 2, 3, 1] },
+      }),
+    ).toThrow(/repeat.*pool/);
+  });
+
   it("rejects fee-on-transfer intermediate tokens", () => {
     expect(() =>
       planXianDexV1ExactInSwap({

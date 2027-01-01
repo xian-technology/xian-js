@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- The Xian DEX planners refuse supplied quotes that use the same pool twice,
+  even in reverse. This keeps them in step with the router's path checks.
 - The client checks that a network-selected signer has the intended
   address before asking it to sign. It also checks the account workflow
   against the original payload and keeps the submitted nonce on errors

@@ -1,6 +1,7 @@
 import { fixed } from "@xian-tech/types";
 import type { ContractCallPlan, XianDatetime } from "../execution.js";
 import { enumeratePoolPaths } from "../routing.js";
+import { assertDistinctPools } from "./xian-path.js";
 import {
   DEFAULT_XIAN_DEX_V1_CONTRACTS,
   DEFAULT_XIAN_DEX_V1_TRADE_FEE_BPS,
@@ -239,6 +240,7 @@ export function planXianDexV2ExactInSwap(request: XianDexV2SwapPlanRequest) {
     fixedUnits(quote.amountIn) <= 0n
   )
     throw new RangeError("invalid swap request");
+  assertDistinctPools(quote.path);
   const feeTokens = new Set(request.feeOnTransferTokens);
   if (quote.hops.slice(0, -1).some((h) => feeTokens.has(h.toToken)))
     throw new RangeError("fee-on-transfer intermediate token");

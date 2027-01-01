@@ -15,6 +15,7 @@ import {
   type XianDatetime,
 } from "../execution.js";
 import { enumerateExactInRoutes } from "../routing.js";
+import { assertDistinctPools } from "./xian-path.js";
 
 export const DEFAULT_XIAN_DEX_V1_CONTRACTS = {
   router: "con_dex",
@@ -117,6 +118,7 @@ function routeEndpoints(quote: XianDexV1ExactInQuote): {
   if (quote.hops.length === 0 || quote.path.length !== quote.hops.length) {
     throw new RangeError("quote must contain matching non-empty hops and path");
   }
+  assertDistinctPools(quote.path);
   const firstHop = quote.hops[0];
   const lastHop = quote.hops[quote.hops.length - 1];
   if (!firstHop || !lastHop) throw new RangeError("quote route is incomplete");

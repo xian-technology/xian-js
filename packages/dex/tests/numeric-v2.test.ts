@@ -112,6 +112,27 @@ describe("v2 exact-input routing", () => {
       path: [1, 2],
     });
   });
+  it("refuses a supplied route that returns through its first pool in reverse", () => {
+    const quote = selectBestXianDexV2ExactInRoute({
+      pairs,
+      fromToken: "a",
+      toToken: "c",
+      amountIn: "1",
+    })!;
+    const hop = (pairId: number, fromToken: string, toToken: string) => ({
+      ...quote.hops[0]!, pairId, fromToken, toToken,
+    });
+    const hops = [...quote.hops, hop(3, "c", "d"), hop(4, "d", "b"), hop(1, "b", "a")];
+    expect(() => planXianDexV2ExactInExecution({
+      quote: { ...quote, hops, path: hops.map((step) => step.pairId) },
+      recipient: "alice",
+      allowance: "0",
+      slippageBps: 100,
+      supportingFeeOnTransfer: true,
+      deadline: deadlineFromNow(5),
+    })).toThrow(/repeat.*pool/);
+  });
+
   it("uses every input digit in slippage and wide integer comparisons", () => {
     expect(fixedText(fixedUnits("9007199254740993.1"))).toBe(
       "9007199254740993.1",
