@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  PRIVATE_PAYMENT_CHI,
   PrivatePaymentSession,
   estimatePrivatePaymentChi,
   type PrivatePaymentHost,
@@ -1115,4 +1116,17 @@ describe("opt-in private pool allowance fee estimation", () => {
     }
     expect(estimateChi).not.toHaveBeenCalled();
   });
+});
+
+it("explains the limits of a small pool without claiming a count of owners", () => {
+  const view = {op: "transfer" as const, amount: "20", poolActivity: {outputs: 100, pairs: 50}};
+  expect(describePrivatePayment(view).note).toContain("50");
+  expect(describePrivatePayment(view).note).toContain("owners");
+  expect(describePrivatePayment(view).note).toContain("invoice");
+  expect(describePrivatePayment({...view, op:"withdraw"}).note).toContain("public");
+  expect(describePrivatePayment({op:"deposit", amount:"100"}).note).toContain("timing");
+});
+
+it("budgets the same headroom for both fixed-size spend operations", () => {
+  expect(PRIVATE_PAYMENT_CHI).toEqual({deposit: 5600, transfer: 43800, withdraw: 43800});
 });

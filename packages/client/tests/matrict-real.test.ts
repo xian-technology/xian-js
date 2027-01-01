@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import {
   createMatRiCTProver,
+  verifySponsorablePayment,
   executeMatRiCTWallet,
   type MatRiCTHistory,
   type MatRiCTRequest,
@@ -134,7 +135,25 @@ it.runIf(process.env.XIAN_MATRICT_PROOF_TEST === "1" || Boolean(publicDir))("use
     await writeFile(publicDir + "/ring.bin", ledger);
     await writeFile(publicDir + "/scope.json", JSON.stringify(scope));
   }
+  const check = (record = pay.kwargs.record, pool = scope, ledger = history) =>
+    verifySponsorablePayment(record, pool, ledger, prover);
+  expect(check()).toMatchObject({operation: "pay"});
+  expect(() => check(deposit.transaction!.kwargs.record)).toThrow();
+  expect(() => check(undefined, {...scope, chain_id: "other"})).toThrow();
+  expect(() => check(undefined, {...scope, pool_id: "ab".repeat(32)})).toThrow();
+  expect(() => check(undefined, scope, {...history, notes: history.notes.slice(1)})).toThrow();
+  const repeated = Uint8Array.from(bytes);
+  repeated.copyWithin(485, 453, 485);
+  expect(() => check(b64(repeated))).toThrow(/Duplicate payment serial/);
+  const tampered = bytes.slice();
+  tampered[tampered.length - 1]! ^= 1;
+  expect(() => check(b64(tampered))).toThrow();
+  expect(() => check(undefined, scope, {...history, spent: [hex(bytes.slice(453,485))]})).toThrow(/spent/);
+  const added = history.notes.length;
   commit(bytes);
+  expect(() => check()).toThrow(/spent/);
+  expect(() => check(undefined, scope, {...history, spent: []})).toThrow(/enrolled/);
+  expect(history.notes.length).toBe(added + 2);
   const restored = await api({ op: "sync", backup: to, history });
   expect(restored.balance).toBe("201");
   expect(restored.spendable).toBe("201");

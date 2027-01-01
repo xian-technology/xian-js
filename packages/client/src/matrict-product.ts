@@ -36,12 +36,12 @@ export type PrivatePaymentOperation =
 
 /**
  * What each pool call needs, rounded up a little. The proof and the record have a fixed size,
- * so the cost hardly moves: 5,434, 43,711 and 43,648 chi measured on 25 December 2026.
+ * so the cost hardly moves: current spends used about 43,400 chi before the unused-budget charge.
  */
 export const PRIVATE_PAYMENT_CHI = {
   deposit: 5_600,
-  transfer: 44_000,
-  withdraw: 44_000,
+  transfer: 43_800,
+  withdraw: 43_800,
 } as const satisfies Record<Exclude<PrivatePaymentOperation, "allowance">, number>;
 
 export interface PrivatePaymentText {
@@ -59,17 +59,17 @@ const PAYMENT_TEXT: Record<PrivatePaymentOperation, PrivatePaymentText> = {
   },
   deposit: {
     title: "Step 2 of 2: add XIAN",
-    note: "Your account and this amount are public. What you do with the XIAN afterwards is private.",
+    note: "Your account and this amount are public. Similar amounts and timing can link a deposit to a withdrawal.",
     done: "Done. The XIAN is in the private balance.",
   },
   transfer: {
     title: "Pay privately",
-    note: "The amount and the receiver stay private. The account that pays the fee and the time are public.",
+    note: "The amount and the receiver stay private on chain. The fee payer and time are public. Anyone with the invoice can recognize the payment.",
     done: "Payment sent.",
   },
   withdraw: {
     title: "Withdraw XIAN",
-    note: "The amount and the receiving account are public.",
+    note: "The amount, receiving account, fee payer and time are public. Reusing an address can link withdrawals.",
     done: "Done. The XIAN is on the public account.",
   },
 };
@@ -81,14 +81,22 @@ const EMPTY_PAYMENT_TEXT: Partial<Record<PrivatePaymentOperation, PrivatePayment
   },
   deposit: {
     title: "Prepare for spending",
-    note: "A payment always uses two private pieces. This adds an empty second one, and costs only the network fee.",
+    note: "A payment always uses two private pieces. An empty deposit costs a fee and is public. Waiting for another private payment can avoid this step.",
     done: "Done. You can spend your private XIAN now.",
   },
 };
 /** The same words in every wallet. */
-export function describePrivatePayment({ op, amount }: { op: PrivatePaymentOperation; amount: string }): PrivatePaymentText {
-  return (amount === "0" ? EMPTY_PAYMENT_TEXT[op] : undefined) ?? PAYMENT_TEXT[op];
+export function describePrivatePayment({ op, amount, poolActivity }: {
+  op: PrivatePaymentOperation; amount: string; poolActivity?: PoolActivity;
+}): PrivatePaymentText {
+  const text = (amount === "0" ? EMPTY_PAYMENT_TEXT[op] : undefined) ?? PAYMENT_TEXT[op];
+  if (!poolActivity || (op !== "transfer" && op !== "withdraw")) return text;
+  const { outputs, pairs } = poolActivity;
+  const warning = outputs <= 100 || pairs <= 50 ? " Limited pool activity." : "";
+  return { ...text, note: text.note + warning +
+    ` The pool has ${outputs} outputs and ${pairs} co-created pairs. These counts do not tell you how many independent owners there are.` };
 }
+interface PoolActivity { outputs: number; pairs: number }
 
 /** The estimate for a pool allowance needs a node; this is what one costs at most (266 chi measured). */
 const ALLOWANCE_CHI = 300;
@@ -108,6 +116,7 @@ export interface PrivatePaymentIntent {
   chi: number | "estimate";
 }
 export interface PrivatePaymentReview extends Omit<PrivatePaymentIntent, "chi"> {
+  poolActivity?: PoolActivity;
   chi: number;
   /** Chi per XIAN, or null when the node did not say. */
   chiRate: number | string | null;
@@ -484,6 +493,7 @@ export class PrivatePaymentSession {
       const chiRate = await this.chiRate();
       await this.checkFunds(intent, chiRate);
       let height: string;
+      let poolActivity: PoolActivity | undefined;
       let call: PrivatePaymentCall,
         saved = backup;
       if (intent.op === "allowance") {
@@ -493,6 +503,11 @@ export class PrivatePaymentSession {
         const current = await this.host.history();
         height = current.height;
         const history = current.history;
+        if (intent.op === "transfer" || intent.op === "withdraw")
+          poolActivity = {
+            outputs: history.notes.length,
+            pairs: history.notes.reduce((n, row) => n + Number(row.delivery.output_index === 0), 0),
+          };
         const result = await this.run(intent.op, password, backup, {
           amount: intent.amount,
           ...(intent.recipient ? { recipient: intent.recipient } : {}),
@@ -539,6 +554,7 @@ export class PrivatePaymentSession {
       if (revision !== this.cancellation) throw Error("Payment review cancelled");
       const view = {
         ...intent,
+        ...(poolActivity ? {poolActivity} : {}),
         chi: budget,
         chiRate: typeof chiRate === "bigint" ? String(chiRate) : chiRate,
         recipient:

@@ -64,7 +64,7 @@ export function noteKeys(
     view = ml_kem768.keygen(kemSeed);
   sigSeed.fill(0);
   kemSeed.fill(0);
-  const serial = sha3_256(join(domain("SERIAL"), sig.publicKey));
+  const serial = serialFor(sig.publicKey);
   return { lattice, sig, view, serial };
 }
 export type NoteKeys = ReturnType<typeof noteKeys>;
@@ -153,15 +153,30 @@ export function open(
     ss.fill(0);
   }
 }
+function serialFor(key: Uint8Array) {
+  return sha3_256(join(domain("SERIAL"), key));
+}
+function spendDigest(scope: Uint8Array, slot: number, body: Uint8Array) {
+  return sha3_384(join(domain("SPEND"), scope, Uint8Array.of(slot), body));
+}
+
+export function checkAttestation(
+  scope: Uint8Array, slot: number, body: Uint8Array,
+  serial: Uint8Array, attestation: Uint8Array,
+) {
+  const key = attestation.subarray(0, 1952);
+  if (!same(serialFor(key), serial) ||
+      !ml_dsa65.verify(attestation.subarray(1952), spendDigest(scope, slot, body), key))
+    throw Error("Invalid private payment authorization");
+}
+
 export function attest(
   keys: NoteKeys,
   scope: Uint8Array,
   slot: number,
   body: Uint8Array,
 ) {
-  const digest = sha3_384(
-    join(domain("SPEND"), scope, Uint8Array.of(slot), body),
-  );
+  const digest = spendDigest(scope, slot, body);
   const sig = ml_dsa65.sign(digest, keys.sig.secretKey);
   if (!ml_dsa65.verify(sig, digest, keys.sig.publicKey))
     throw Error("ML-DSA-65 note signature self-check failed");

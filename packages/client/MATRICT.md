@@ -163,3 +163,35 @@ their keys and a participant who funds many decoys can narrow the candidate
 set. A 50-row proof makes no guarantee of 50 plausible independent owners.
 The sampler and combined protocol still require independent cryptographic
 and anonymity review before a public-network decision.
+
+## Optional local acceleration
+
+The Node wallet uses WASM by default. For local transfers and withdrawals
+on a supported POSIX desktop, set `XIAN_MATRICT_NATIVE` to an absolute path
+to a trusted `xian-matrict-prove` build and `XIAN_MATRICT_NATIVE_SHA256`
+to its independently established lowercase SHA-256 digest. The build comes
+from `packages/xian-matrict/scripts/build-native.sh` in xian-contracting.
+The process receives private input. Protect the host, configuration and
+build. Never accept executable paths or hashes supplied by a counterparty.
+
+The wallet runs a verified copy once with empty environment and private
+pipes. WASM checks both output openings and the proof, and the wallet
+checks input serials before authorization. A configured failure stops
+the spend. Unset both variables to return to WASM. Mobile and browser
+clients continue to use WASM. After building the SDK, run
+`npm run test:matrict:native` with both settings and
+`XIAN_MATRICT_TEST_SPEND` pointing to the public spend vector produced
+by the native ABI tests for full cross-checks.
+
+## Checking a sponsored payment
+
+Use `verifySponsorablePayment(record, scope, history, prover)` only with
+complete, independently authenticated pool history and a local verifier.
+This checks a pay record against the snapshot, including its scope, spend
+authorizations, unspent serials, ring, outputs and proof. It returns the
+operation and record digest. The Node wallet exposes this as
+`verify-payment` without wallet credentials. Never submit the record to
+a simulator. A competing transaction can still arrive before inclusion.
+The sponsor must separately approve the public fee and can lose fees on
+a failed transaction. The sponsor can relay the payment once it has the
+record. Timing and fee payer are visible on chain.

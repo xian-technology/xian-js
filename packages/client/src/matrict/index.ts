@@ -9,6 +9,7 @@ import type {
   MatRiCTProver,
 } from "./types.js";
 export * from "./types.js";
+export { verifySponsorablePayment } from "./sponsorship.js";
 export { createMatRiCTProver } from "./prover.js";
 export { createMatRiCTHistoryLoader, loadMatRiCTCheckpoint, discoverMatRiCTPool, loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "./rpc.js";
 export type { MatRiCTHistoryOptions, MatRiCTTrust } from "./rpc.js";
