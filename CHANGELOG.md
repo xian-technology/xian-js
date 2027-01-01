@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+## 0.10.0 - 2027-01-01
+
 ### Breaking
 
 - TypeScript wallets that read `PrivatePaymentReview.chiRate` must also
