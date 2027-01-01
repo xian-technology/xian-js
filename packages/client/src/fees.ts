@@ -68,6 +68,8 @@ export function feePolicyFromSimulation(simulation: unknown): XianFeePolicy | nu
 
 function committedText(reply: unknown, key: string, type: string) {
   const response = rpcFields(rpcFields(rpcFields(reply).result).response);
+  if (typeof response.height !== "string" && !Number.isSafeInteger(response.height))
+    throw new AbciError("Invalid committed fee height");
   const height = String(response.height);
   if (response.key !== btoa(key) || response.info !== type || !/^[1-9][0-9]*$/.test(height) ||
       typeof response.value !== "string" || (response.code !== undefined && response.code !== 0))

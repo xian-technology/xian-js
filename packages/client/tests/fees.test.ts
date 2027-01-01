@@ -61,6 +61,12 @@ describe("network fees", () => {
     expect(() => executionFee(chi, paid)).toThrow();
   });
 
+  it("accepts exact heights as safe numbers or decimal text", async () => {
+    for (const height of [Number.MAX_SAFE_INTEGER, "9007199254740993"]) {
+      await expect(clientFor(state, "3", { height }).getFeePolicy()).resolves.toEqual(paid);
+    }
+  });
+
   it("rechecks policies across a block boundary and refuses a second split", async () => {
     const heights = ["6", "7", "8", "8"];
     await expect(clientFor(state, "3", {}, heights).getFeePolicy()).resolves.toEqual(paid);
@@ -86,6 +92,7 @@ describe("network fees", () => {
     [null, "3", {}], [{ ...state, max_block_chi: 49 }, "3", {}],
     [{ ...state, max_block_chi: 10_000_001 }, "3", {}], [{ ...state, extra: 1 }, "3", {}],
     [state, "0", {}], [state, "1.5", {}], [state, "3", { height: "0" }],
+    [state, "3", { height: [7] }], [state, "3", { height: Number.MAX_SAFE_INTEGER + 1 }],
     [state, "3", { key: btoa("other") }], [state, "3", { info: "str" }],
     ['{"tx_fee_mode":"paid_metered","tx_fee_mode":"free_metered","max_tx_chi":50,"max_block_chi":51}', "3", {}],
   ] as const)("refuses untrusted policy or rate %j", async (policy, rate, overrides) => {
