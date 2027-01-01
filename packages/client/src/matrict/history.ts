@@ -1,4 +1,4 @@
-import { sha3_384 } from "@noble/hashes/sha3.js";
+import { historyHash } from "./history-hash.js";
 import { binary, fixedHex, hex, join, read64, same, MAX } from "./bytes.js";
 import {
   noteKeys,
@@ -26,7 +26,7 @@ export interface Scan {
   publicKeys: Set<string>;
   cache: Cache;
 }
-const keyId = (pk: Uint8Array) => hex(sha3_384(pk));
+const keyId = (pk: Uint8Array) => hex(historyHash().update(pk).digest());
 export function alreadyEnrolled(scan: Scan, pk: Uint8Array) {
   return scan.publicKeys.has(keyId(pk));
 }
@@ -117,8 +117,8 @@ export function scanHistory(
   )
     throw Error("finalized wallet history rolled back");
   const spent = new Set<string>(),
-    spentHash = sha3_384.create(),
-    notesHash = sha3_384.create();
+    spentHash = historyHash(),
+    notesHash = historyHash();
   for (const [i, serial] of history.spent.entries()) {
     const serialBytes = fixedHex(serial, 32);
     if (spent.has(serial)) throw Error("duplicate finalized serial");

@@ -85,11 +85,21 @@ Use an operator-selected verifying node over HTTPS or local loopback, the
 expected first block hash and the genesis pool ID. `loadMatRiCTHistory`
 takes `{rpcUrl,scope,trust}`. The `trusted_validating_node` trust mode takes
 `first_block_hash`. The `pinned_app_hash` mode also checks `height`, `app_hash`
-and the successor header. Both modes trust the validating node to serve honest
-page contents because the current ABCI index has no Merkle membership proofs.
-The latter accepts a historical checkpoint whose successor header is available
-and rejects a status below the pinned height. The reader captures counts then pages the
-immutable prefix, checks block identity and never queries a wallet-specific key.
+and the successor header. Both modes trust this validating node for committed
+headers and freshness. They require V4 state inclusion proofs for the flag,
+pool ID, counts, notes, deliveries and serials. A missing successor can delay
+the read up to 20 seconds. Missing proofs, a mismatched root or parent, and
+incomplete pages stop synchronization. The reader samples the starting
+counts, verifies every public index to those counts and never sends an owner,
+key, invoice or tag to the index.
+
+`loadMatRiCTCheckpoint(options)` checks the pool without history pages.
+Reuse a loader from `createMatRiCTHistoryLoader()` to fetch only the suffix.
+Its private in-memory cache holds one verified public prefix for the selected
+RPC, chain, pool and trust profile. A failed scan leaves the cache unchanged.
+Use a single loader serially. A full `loadMatRiCTHistory(options)` also
+works without retaining a cache. Neither function verifies validator
+certificates independently.
 
 Backups encrypt a 256-bit master and last-scan checkpoint with AES-256-GCM
 and scope-bound associated data. The password KDF is PBKDF2-HMAC-SHA-256,
@@ -103,11 +113,19 @@ HMAC-SHA-384 discovery MAC keyed by the master. A matching tag triggers key
 derivation and authenticated decryption. Coin and lattice key recomputation
 precede credit. The current engine scans the entire indexed history per
 synchronization and keeps the public note bytes locally in memory. Work and
-bandwidth increase linearly with pool size. Restore requires a complete
+memory grow with pool size. Network reads after a cached scan cover only
+the status, headers and appended rows. Node uses platform SHA3-384 when
+available and falls back to the same portable digest as the browser. Restore requires a complete
 retained index or a trusted snapshot reproducing it. A cached balance can be
 stale. Compromise of the master reveals historical receipts and spend keys.
 
 ## Wire and ownership
+
+Admission revision 8 requires binary records for strict deposits, payments
+and withdrawals. Sign the usual padded Base64 argument. The SDK places the
+raw operation-specific record before the JSON header, after any opening
+keys, and sends the exact frame to binary broadcast. Pending transactions
+keep the hash and wire bytes of their originating network.
 
 Let D(label) be ASCII `XIAN-MATRICT-N50-` followed by label, a zero byte,
 and byte 1. The scope is the one-byte UTF-8 chain-ID length, chain ID,

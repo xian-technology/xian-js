@@ -1,4 +1,4 @@
-import { b64, binary, PAY_BYTES, POOL } from "./matrict/bytes.js";
+import { b64, binary, RECORD_SIZES, POOL } from "./matrict/bytes.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 import { bytesToHex, bytesToUtf8, decodeRuntime, encodeRuntime, hexToBytes, parseTransactionWire, utf8ToBytes } from "./encoding.js";
@@ -68,38 +68,41 @@ export function isHybridSpend({ metadata }: XianSignedTransaction): boolean {
     : auth.scheme === OPENING_SCHEME && tx_format === "xian_account_v2" && fields === "record,scheme,signature";
 }
 
-const PAY_MAGIC = utf8ToBytes("XMP1\x02");
+const POOL_RECORDS = ["deposit", "pay", "withdraw"].map((operation, i) => ({
+  operation, magic: utf8ToBytes("XMP1" + String.fromCharCode(i + 1)), size: RECORD_SIZES[i + 1]!,
+}));
 
 type Payload = XianSignedTransaction["payload"];
 
-function isPrivatePayment(payload: Payload): boolean {
-  return payload.contract === POOL && payload.function === "pay";
+function poolRecord(payload: Payload) {
+  return payload.contract === POOL ? POOL_RECORDS.find(r => r.operation === payload.function) : undefined;
 }
 
 function compactBody(payload: Payload, json: Uint8Array, profile: XianVmProfile): Uint8Array {
-  if (!isPrivatePayment(payload)) return json;
+  const layout = poolRecord(payload);
+  if (!layout) return json;
   const text = payload.kwargs?.record;
   if (typeof text !== "string" || Object.keys(payload.kwargs).length !== 1)
     throw new TypeError("invalid private payment arguments");
-  const record = binary(text, PAY_BYTES);
-  if (!startsWith(record, PAY_MAGIC)) throw new TypeError("invalid private payment record");
+  const record = binary(text, layout.size);
+  if (!startsWith(record, layout.magic)) throw new TypeError("invalid private payment record");
   const header = encodeRuntime({ ...payload, kwargs: { record: "" } }, profile);
   return concatBytes(record, utf8ToBytes(header));
 }
 
 function decodeBody(bytes: Uint8Array, profile: XianVmProfile): Payload {
-  const packed = startsWith(bytes, PAY_MAGIC);
-  const header = packed ? bytes.subarray(PAY_BYTES) : bytes;
+  const packed = POOL_RECORDS.find(r => startsWith(bytes, r.magic));
+  const header = packed ? bytes.subarray(packed.size) : bytes;
   const text = bytesToUtf8(header);
   const payload = parseTransactionWire(text, profile) as Payload;
   if (profile !== "xian_vm_v2" || !payload || typeof payload !== "object" || payload.contract === "_accounts" ||
       encodeRuntime(payload, profile) !== text || utf8ToBytes(text).length !== header.length ||
-      isPrivatePayment(payload) !== packed) throw new TypeError("invalid compact payload");
+      poolRecord(payload) !== packed) throw new TypeError("invalid compact payload");
   if (!packed) return payload;
   if (payload.kwargs?.record !== "" || Object.keys(payload.kwargs).length !== 1 ||
-      header.length + Math.ceil(PAY_BYTES / 3) * 4 > MAX_PAYLOAD_BYTES)
+      header.length + Math.ceil(packed.size / 3) * 4 > MAX_PAYLOAD_BYTES)
     throw new TypeError("invalid private payment header");
-  return { ...payload, kwargs: { record: b64(bytes.subarray(0, PAY_BYTES)) } };
+  return { ...payload, kwargs: { record: b64(bytes.subarray(0, packed.size)) } };
 }
 
 export function prepareTransaction(tx: XianSignedTransaction, profile: XianVmProfile = DEFAULT_VM_PROFILE): PreparedTransaction {
@@ -134,7 +137,7 @@ export function prepareSubmission(tx: XianSignedTransaction, profile: XianVmProf
     get rpcBase64() { return b64(raw); },
     txHash: hashSubmittedTransaction(raw)
   });
-  const binary = compact && isPrivatePayment(tx.payload);
+  const binary = compact && poolRecord(tx.payload);
   return { prepared, binaryBody: binary ? raw.slice() : undefined };
 
 }

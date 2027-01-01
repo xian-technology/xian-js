@@ -116,16 +116,19 @@ describe("the first transaction", { timeout: 60_000 }, () => {
     expect(verifyAccountAuthorization(record.active, 0, signed.payload, auth.signature)).toBe(false);
   });
 
-  it("carries a private payment as its binary record", () => {
-    const record = Buffer.alloc(97241);
-    record.write("XMP1\x02");
-    const payload = { ...transfer(), contract: "con_native_shielded_pool", function: "pay", kwargs: { record: record.toString("base64") } };
+  it.each([["deposit", 1, 20281], ["pay", 2, 97241], ["withdraw", 3, 97742]] as const)(
+    "carries a private %s as its binary record", (operation, tag, size) => {
+    const record = Buffer.alloc(size);
+    record.write("XMP1"); record[4] = tag;
+    const payload = { ...transfer(), contract: "con_native_shielded_pool", function: operation, kwargs: { record: record.toString("base64") } };
     const signed = account.signTransaction({ payload });
     const raw = Buffer.from(prepareTransaction(signed).rpcBase64, "base64");
     expect(raw.subarray(0, 5).toString("hex")).toBe("5849414e02");
-    expect(raw.subarray(5 + 3401 + 3968, 5 + 3401 + 3968 + 97241).equals(record)).toBe(true);
-    expect(raw.subarray(5 + 3401 + 3968 + 97241).toString()).toContain('"kwargs":{"record":""}');
+    expect(raw.subarray(5 + 3401 + 3968, 5 + 3401 + 3968 + size).equals(record)).toBe(true);
+    expect(raw.subarray(5 + 3401 + 3968 + size).toString()).toContain('"kwargs":{"record":""}');
     expect(decodeSubmittedTransaction(raw, "xian_vm_v2")).toEqual(signed);
+    raw[5 + 3401 + 3968 + 4] = tag === 1 ? 3 : 1;
+    expect(() => decodeSubmittedTransaction(raw, "xian_vm_v2")).toThrow();
   });
 
   it.skipIf(!existsSync(SOURCE))("keeps the copy identical to the xian-py fixture", () => {

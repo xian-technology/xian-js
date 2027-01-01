@@ -5,8 +5,10 @@ import type { MatRiCTScope } from "./types.js";
 
 export { concatBytes as join, bytesToHex as hex, utf8ToBytes as utf8 };
 export const MAX = (1n << 63n) - 1n;
-export const PAY_BODY = 5 + 48 + 400 + 64 + 2 * (3584 + 4480 + 1605) + 66864;
+export const OUTPUT = 3584 + 4480 + 1605;
+export const PAY_BODY = 5 + 48 + 400 + 64 + 2 * OUTPUT + 66864;
 export const PAY_BYTES = PAY_BODY + 2 * (1952 + 3309);
+export const RECORD_SIZES = [0, 5 + 2 * OUTPUT + 2 * 469, PAY_BYTES, PAY_BYTES + 32 + 469] as const;
 export const POOL = "con_native_shielded_pool";
 
 export function fixedHex(s: string, size: number): Uint8Array {

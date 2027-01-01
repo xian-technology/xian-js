@@ -145,6 +145,7 @@ export interface PrivatePaymentHost {
   /** Atomic compare and save. Rejects after another window or device session updates this wallet. */
   save(previous: string | null, next: string): Promise<void>;
   /** Validates a complete history against a locally trusted finalized checkpoint. */
+  checkpoint?(): Promise<string>;
   history(): Promise<{ height: string; history: MatRiCTHistory }>;
   execute(
     request: PrivatePaymentEngineRequest,
@@ -429,7 +430,6 @@ export class PrivatePaymentSession {
   invoice(password: string): Promise<string> {
     return this.exclusive(async () => {
       const previous = await this.stored();
-      await this.host.history();
       const result = await this.run("invoice", password, previous);
       if (typeof result.invoice !== "string" || !result.invoice)
         throw Error("Missing private payment invoice");
@@ -483,12 +483,16 @@ export class PrivatePaymentSession {
       requirePrivatePaymentChi(intent.chi === "estimate" ? 1 : intent.chi, maxTxChi);
       const chiRate = await this.chiRate();
       await this.checkFunds(intent, chiRate);
-      const { height, history } = await this.host.history();
+      let height: string;
       let call: PrivatePaymentCall,
         saved = backup;
       if (intent.op === "allowance") {
+        height = this.host.checkpoint ? await this.host.checkpoint() : (await this.host.history()).height;
         call = poolAllowance(intent.amount);
       } else {
+        const current = await this.host.history();
+        height = current.height;
+        const history = current.history;
         const result = await this.run(intent.op, password, backup, {
           amount: intent.amount,
           ...(intent.recipient ? { recipient: intent.recipient } : {}),
@@ -605,6 +609,7 @@ export interface PendingPrivatePayment {
   wire: string;
 }
 export type StoredPrivateProfile = {
+  verified?: true;
   pending?: PendingPrivatePayment;
   network: string;
   pin: PrivateNodePin;
@@ -693,6 +698,7 @@ export function parsePrivateProfiles(raw: unknown): StoredPrivateProfile[] {
       ...(item.pending
         ? { pending: { hash: item.pending.hash, wire: item.pending.wire } }
         : {}),
+      ...(item.verified === true ? { verified: true as const } : {}),
       network: item.network,
       pin: parsePrivateNodePin(item.pin),
       backup: item.backup,
@@ -751,6 +757,7 @@ export interface PrivateWalletPlatform {
   funds?(sender: string): Promise<PublicXian>;
   /** Reads the private pool of a node the person has decided to trust. */
   discover?(rpcUrl: string): Promise<Pick<PrivateNodePin, "chain_id" | "pool_id" | "first_block_hash">>;
+  checkpoint?(pin: PrivateNodePin): Promise<string>;
   history(pin: PrivateNodePin): ReturnType<PrivatePaymentHost["history"]>;
   execute: PrivatePaymentHost["execute"];
   /** Choose the pinned node locally, then guard immediately before disclosing the public allowance. */
@@ -861,7 +868,7 @@ export class PrivateWalletProduct {
         throw Error("An existing private wallet is bound to a different pool");
       let backup = record?.backup ?? null;
       if (cmd.action === "configure") {
-        await host.history(pin);
+        await (host.checkpoint?.(pin) ?? host.history(pin));
       } else {
         if (backup !== null && backup !== cmd.file)
           throw Error("A private wallet already exists for this pool");
@@ -885,6 +892,7 @@ export class PrivateWalletProduct {
         throw Error("Wallet changed during network verification");
       await host.save(user.network, record, {
         ...(record?.pending ? { pending: record.pending } : {}),
+        ...(cmd.action === "configure" ? { verified: true as const } : {}),
         network: user.network,
         pin,
         backup,
@@ -935,7 +943,7 @@ export class PrivateWalletProduct {
       if (!record.pending) throw Error("No pending private transaction");
       const pending = record.pending;
       const resume = async () => {
-        await host.history(record.pin);
+        await (host.checkpoint?.(record.pin) ?? host.history(record.pin));
         await guard();
         return host.recover(pending, record.pin, user.sender, guard);
       };
@@ -981,6 +989,7 @@ export class PrivateWalletProduct {
         },
         ...(host.chiRate ? { chiRate: () => host.chiRate!() } : {}),
         ...(host.funds ? { funds: () => host.funds!(user.sender) } : {}),
+        checkpoint: host.checkpoint ? () => host.checkpoint!(record.pin) : undefined,
         history: () => host.history(record.pin),
         execute: (req) => host.execute(req),
         estimateChi: estimateChi && (async (sender, call, maxTxChi) => {
@@ -1020,6 +1029,8 @@ export class PrivateWalletProduct {
       case "export":
         return { backup: await session.exportBackup() };
       case "invoice":
+        // Offline imports authenticate the backup, not the operator's node.
+        if (!record.verified) await (host.checkpoint?.(record.pin) ?? host.history(record.pin));
         return { invoice: await session.invoice(cmd.password) };
       case "allowance":
         return { allowance: await session.allowance() };

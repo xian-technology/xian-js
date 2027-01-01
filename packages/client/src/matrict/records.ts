@@ -8,7 +8,8 @@ import {
   join,
   MAX,
   PAY_BODY,
-  PAY_BYTES,
+  OUTPUT,
+  RECORD_SIZES,
   POOL,
   random,
   read64,
@@ -36,13 +37,6 @@ import type {
 import { selectRing } from "./ring.js";
 
 const HEADER = utf8("XMP1");
-const OUTPUT = 3584 + 4480 + 1605;
-const SIZES = [
-  0,
-  5 + 2 * OUTPUT + 2 * 469,
-  PAY_BYTES,
-  PAY_BYTES + 32 + 469,
-];
 const header = (op: number) => join(HEADER, Uint8Array.of(op));
 const tx = (
   fn: MatRiCTTransaction["function"],
@@ -62,7 +56,7 @@ export function inspect(record: unknown) {
     op = prefix[4]!;
   if (!same(prefix.subarray(0, 4), HEADER) || op < 1 || op > 3)
     throw Error("unsupported private XIAN record");
-  const wire = binary(record, SIZES[op]!);
+  const wire = binary(record, RECORD_SIZES[op]!);
   const base = { record_hash: hex(sha3_384(wire)) };
   if (op === 1) {
     const a = read64(wire, 5 + 2 * OUTPUT),

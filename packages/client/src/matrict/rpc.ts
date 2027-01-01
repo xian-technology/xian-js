@@ -1,6 +1,7 @@
 import { MAX_RESPONSE_BYTES, readLimitedBody, withRequestDeadline } from "../transport.js";
 import { base64ToUtf8 } from "../encoding.js";
-import { fixedHex, scopeBytes } from "./bytes.js";
+import { verifyPoolProofs } from "./proofs.js";
+import { fixedHex, POOL, scopeBytes } from "./bytes.js";
 import type { MatRiCTScope, MatRiCTHistory } from "./types.js";
 
 export type MatRiCTTrust =
@@ -70,12 +71,9 @@ function snapshot(p: ObjectValue, scope: MatRiCTScope): Snapshot {
     throw Error("native pool capability or scope mismatch");
   const height = natural(p.height);
   if (!height) throw Error("invalid committed pool height");
-  return {
-    height,
-    appHash: hash(p.app_hash),
-    notes: natural(p.note_count),
-    serials: natural(p.serial_count),
-  };
+  const notes = natural(p.note_count), serials = natural(p.serial_count);
+  if (notes > 0xffffffff || serials > 0xffffffff) throw Error("invalid committed pool counts");
+  return { height, appHash: hash(p.app_hash), notes, serials };
 }
 function checkPrefix(page: Snapshot, initial: Snapshot) {
   if (
@@ -114,6 +112,8 @@ function decodeSerial(raw: unknown) {
   fixedHex(raw, 32);
   return raw;
 }
+class PendingCommit extends Error {}
+
 class PoolReader {
   private readonly url: string;
   constructor(private readonly options: PoolRpcOptions) {
@@ -135,6 +135,10 @@ class PoolReader {
           await readLimitedBody(r, this.url, MAX_RESPONSE_BYTES),
         );
         const body = object(JSON.parse(text));
+        if (method === "commit" && body.id === 1 && body.error &&
+            object(body.error).code === -32603 &&
+            object(body.error).data === "commit (" + params.height + ") not found")
+          throw new PendingCommit("waiting for committed pool header");
         if (body.error || body.id !== 1)
           throw Error("trusted validator rejected " + method);
         return object(body.result);
@@ -147,15 +151,37 @@ class PoolReader {
       },
     );
   }
+  private async commit(height: number) {
+    const until = Date.now() + Math.min(this.options.timeoutMs ?? 20_000, 20_000);
+    for (;;) {
+      this.options.signal?.throwIfAborted();
+      try {
+        return await this.call("commit", { height: String(height) });
+      } catch (error) {
+        if (!(error instanceof PendingCommit) || Date.now() + 250 > until) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    }
+  }
   async block(height: number, chainId: string) {
-    const b = await this.call("block", { height: String(height) }),
-      h = object(object(b.block).header);
-    if (
-      h.chain_id !== chainId ||
-      String(h.height) !== String(height)
-    )
+    const result = await this.commit(height);
+    const signed = object(result.signed_header);
+    const h = object(signed.header), commit = object(signed.commit);
+    if (h.chain_id !== chainId || String(h.height) !== String(height) ||
+        String(commit.height) !== String(height))
       throw Error("unexpected verified chain or block height");
-    return { id: hash(object(b.block_id).hash), appHash: h.app_hash };
+    return { id: hash(object(commit.block_id).hash), appHash: h.app_hash, parent: h.last_block_id };
+  }
+  async anchor(state: Snapshot, chainId: string) {
+    const block = await this.block(state.height, chainId);
+    // A quiet tip can already carry this same root. A changed root needs
+    // the successor that binds it to the sampled block.
+    if (typeof block.appHash !== "string" || block.appHash.toLowerCase() !== state.appHash) {
+      const child = await this.block(state.height + 1, chainId);
+      if (hash(child.appHash) !== state.appHash || hash(object(child.parent).hash) !== block.id)
+        throw Error("unconfirmed private pool state");
+    }
+    return block.id;
   }
   async query(path: string) {
     const q = object((await this.call("abci_query", { path })).response);
@@ -170,34 +196,45 @@ class PoolReader {
       throw Error("invalid committed pool height");
     return { value, status };
   }
-  async pages<T>(
+  async pages(
     scope: MatRiCTScope,
     kind: "notes" | "serials",
-    limit: number,
     initial: Snapshot,
-    decode: (entry: unknown, index: number) => T,
-  ): Promise<T[]> {
-    const values: T[] = [];
-    while (values.length < initial[kind]) {
-      const start = values.length,
-        count = Math.min(limit, initial[kind] - start);
+    history: MatRiCTHistory,
+    previous: Snapshot,
+  ) {
+    const notes = kind === "notes", limit = notes ? 32 : 256;
+    let start = notes ? history.notes.length : history.spent.length;
+    while (start < initial[kind]) {
+      const count = Math.min(limit, initial[kind] - start);
       const { value, status } = await this.read(
-        "/matrict/" + kind + "/start=" + start + "/limit=" + count,
-        scope,
+        "/matrict/" + kind + "/start=" + start + "/limit=" + count + "/proof=1", scope,
       );
-      checkPrefix(status, initial);
-      const entries = value[kind];
-      if (
-        value.start !== start ||
-        value.next !== start + count ||
-        !Array.isArray(entries) ||
-        entries.length !== count
-      )
+      checkPrefix(status, previous);
+      const rows = value[kind];
+      if (value.start !== start || value.next !== start + count ||
+          !Array.isArray(rows) || rows.length !== count)
         throw Error("incomplete private pool page");
-      for (const [offset, entry] of entries.entries())
-        values.push(decode(entry, start + offset));
+      const entries: [string, unknown][] = [];
+      for (const [offset, row] of rows.entries()) {
+        const index = start + offset;
+        if (notes) {
+          const item = decodeNote(row, index);
+          entries.push([POOL + ".notes:" + index, item.note],
+            [POOL + ".deliveries:" + index, item.delivery]);
+          history.notes.push(item);
+        } else {
+          const serial = decodeSerial(row);
+          entries.push([POOL + ".serial_index:" + index, serial]);
+          history.spent.push(serial);
+        }
+      }
+      verifyPoolProofs(status.appHash, value.proofs, entries);
+      if (status.height !== previous.height) await this.anchor(status, scope.chain_id);
+      previous = status;
+      start += count;
     }
-    return values;
+    return previous;
   }
 }
 async function checkAppHash(
@@ -230,9 +267,14 @@ async function trustedPool(options: MatRiCTHistoryOptions) {
   const reader = new PoolReader(options);
   if ((await reader.block(1, options.scope.chain_id)).id !== trust.first_block_hash)
     throw Error("trusted genesis block mismatch");
-  const { status } = await reader.read("/matrict/status", options.scope);
+  const { status, value } = await reader.read("/matrict/status/proof=1", options.scope);
+  verifyPoolProofs(status.appHash, value.proofs, [
+    ["__runtime_features.matrict", true], ["__matrict_pool_id", options.scope.pool_id],
+    [POOL + ".note_count", status.notes], [POOL + ".serial_count", status.serials],
+  ]);
   await checkAppHash(reader, options.scope.chain_id, trust, status);
-  return { reader, status };
+  const block_hash = await reader.anchor(status, options.scope.chain_id);
+  return { reader, status, block_hash };
 }
 
 /** What the selected node says about its private pool. The caller decides whether to trust that node. */
@@ -274,14 +316,69 @@ export async function loadPrivatePaymentFeeCap(options: MatRiCTHistoryOptions): 
   return policyLimit(value.max_tx_chi, Math.min(blockLimit, 1_000_000));
 }
 
-/** Entries are immutable; the operator's validating RPC is trusted for page contents. */
-export async function loadMatRiCTHistory(options: MatRiCTHistoryOptions): Promise<MatRiCTHistory> {
-  const { scope } = options;
-  const { reader, status } = await trustedPool(options);
-  const committed = await reader.block(status.height, scope.chain_id);
-  const notes = await reader.pages(scope, "notes", 16, status, decodeNote);
-  const spent = await reader.pages(scope, "serials", 128, status, decodeSerial);
-  if ((await reader.block(status.height, scope.chain_id)).id !== committed.id)
+/** Validate the selected pool without disclosing any wallet state or fetching rows. */
+export async function loadMatRiCTCheckpoint(options: MatRiCTHistoryOptions) {
+  const { status, block_hash } = await trustedPool(options);
+  return { height: status.height, block_hash, app_hash: status.appHash };
+}
+
+interface Prefix {
+  key: string;
+  fetch: typeof fetch;
+  status: Snapshot;
+  history: MatRiCTHistory;
+}
+
+function copyHistory(history: MatRiCTHistory): MatRiCTHistory {
+  return { ...history, spent: history.spent.slice(),
+    notes: history.notes.map(({ note, delivery }) => ({ note, delivery: { ...delivery } })) };
+}
+
+function cacheKey({ rpcUrl, scope, trust }: MatRiCTHistoryOptions) {
+  return JSON.stringify([endpoint(rpcUrl), scope.chain_id, scope.pool_id,
+    trust?.first_block_hash, trust?.mode,
+    trust?.mode === "pinned_app_hash" && [trust.height, trust.app_hash]]);
+}
+
+async function extendHistory(options: MatRiCTHistoryOptions, saved?: Prefix) {
+  const { reader, status, block_hash } = await trustedPool(options);
+  const scope = options.scope;
+  if (saved) {
+    checkPrefix(status, saved.status);
+    const id = status.height === saved.status.height ? block_hash :
+      (await reader.block(saved.status.height, scope.chain_id)).id;
+    if (id !== saved.history.block_hash) throw Error("cached pool block changed");
+  }
+  const history: MatRiCTHistory = {
+    height: status.height, block_hash,
+    notes: saved?.history.notes.slice() ?? [], spent: saved?.history.spent.slice() ?? [],
+  };
+  const next = await reader.pages(scope, "notes", status, history, status);
+  await reader.pages(scope, "serials", status, history, next);
+  if (new Set(history.spent).size !== history.spent.length)
+    throw Error("duplicate finalized serial");
+  if ((await reader.block(status.height, scope.chain_id)).id !== block_hash)
     throw Error("committed block changed during scan");
-  return { height: status.height, block_hash: committed.id, notes, spent };
+  return { status, history };
+}
+
+/** Retain one public prefix per loader. The selected validating RPC remains
+ * the authority for committed headers. Only complete verified scans publish. */
+export function createMatRiCTHistoryLoader() {
+  let cached: Prefix | undefined;
+  return async (input: MatRiCTHistoryOptions): Promise<MatRiCTHistory> => {
+    const before = cached;
+    const fetch = input.fetch ?? globalThis.fetch;
+    const options = { ...input, fetch, scope: { ...input.scope }, trust: { ...input.trust } };
+    const key = cacheKey(options);
+    const saved = before?.key === key && before.fetch === fetch ? before : undefined;
+    const result = await extendHistory(options, saved);
+    if (cached !== before) throw Error("concurrent private pool scan");
+    cached = { key, fetch, ...result };
+    return copyHistory(result.history);
+  };
+}
+
+export function loadMatRiCTHistory(options: MatRiCTHistoryOptions): Promise<MatRiCTHistory> {
+  return extendHistory(options).then(({ history }) => history);
 }

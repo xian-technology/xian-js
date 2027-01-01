@@ -1,12 +1,13 @@
 import { expect, it } from "vitest";
-import { discoverMatRiCTPool, loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "../src/matrict/rpc.js";
+import paths from "./pool-paths.json";
+import { createMatRiCTHistoryLoader, loadMatRiCTCheckpoint, discoverMatRiCTPool, loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "../src/matrict/rpc.js";
 const scope = {
   chain_id: "local",
   pool: "con_native_shielded_pool",
   pool_id: "22".repeat(32),
 };
 const first_block_hash = "11".repeat(32),
-  app_hash = "dd".repeat(32);
+  app_hash = paths.app_hash;
 const status = {
   suite: "xian-matrict-n50-v1",
   pool_id: scope.pool_id,
@@ -30,25 +31,19 @@ function validator(
     expect(o?.method).toBe("POST");
     expect(String(url)).toBe("http://127.0.0.1:26657/");
     let result;
-    if (method === "block") {
-      result = {
-        block_id: {
-          hash: params.height === "1" ? first_block_hash : "aa".repeat(32),
-        },
-        block: {
-          header: {
-            height: params.height,
-            chain_id: scope.chain_id,
-            app_hash: successor,
-          },
-        },
-      };
+    if (method === "commit") {
+      const id = params.height === "1" ? first_block_hash : "aa".repeat(32);
+      result = { signed_header: {
+        commit: { height: params.height, block_id: { hash: id } },
+        header: { height: params.height, chain_id: scope.chain_id,
+          last_block_id: { hash: "aa".repeat(32) }, app_hash: successor },
+      }};
     } else {
-      const s = { ...status, ...change };
+      const s = { ...status, proofs: paths.status, ...change };
       let data;
       if (params.path === "/get/__fee_policy") data = policy;
-      else if (params.path === "/matrict/status") data = s;
-      else if (params.path === "/matrict/notes/start=0/limit=2")
+      else if (["/matrict/status", "/matrict/status/proof=1"].includes(params.path)) data = s;
+      else if (params.path === "/matrict/notes/start=0/limit=2/proof=1")
         data = {
           ...s,
           start: 0,
@@ -59,10 +54,13 @@ function validator(
             note: "a",
             delivery: "b",
           })),
+          proofs: paths.notes,
           ...pageChange,
         };
-      else if (params.path === "/matrict/serials/start=0/limit=1")
-        data = { ...s, start: 0, next: 1, serials: ["ab".repeat(32)] };
+      else if (params.path === "/matrict/serials/start=0/limit=1/proof=1")
+        data = { ...s, start: 0, next: 1, serials: ["ab".repeat(32)], proofs: paths.serials };
+      else if (params.path === "/matrict/serials/start=1/limit=1/proof=1")
+        data = { ...s, start: 1, next: 2, serials: ["ff".repeat(32)], proofs: paths.extended.serials.slice(1) };
       else throw Error("unexpected request");
       result = {
         response: {
@@ -183,4 +181,53 @@ it("refuses an endless pool RPC body at the response limit", async () => {
     }),
   ).rejects.toThrow(ResponseTooLargeError);
   expect(pulled).toBeLessThan(40);
+});
+
+it("requires ordered membership proofs even from the validating RPC", async () => {
+  for (const fetch of [validator({ proofs: undefined }), validator({}, { proofs: [] }),
+    validator({}, { proofs: [...paths.notes].reverse() }), validator({ note_count: 1 }),
+    validator({}, { notes: [0, 1].map(index => ({ index, note: "altered", output_index: index, delivery: "b" })) }),
+  ]) await expect(loadMatRiCTHistory({ ...opts, fetch })).rejects.toThrow(/proof/);
+});
+
+it("checks a checkpoint without downloading rows, then reads only the verified suffix", async () => {
+  const pathsRead: string[] = [];
+  let respond = validator();
+  const fetch: typeof globalThis.fetch = (url, opts) => {
+    const {method, params} = JSON.parse(String(opts?.body));
+    if (method === "abci_query") pathsRead.push(params.path);
+    return respond(url, opts);
+  };
+  const options = {...opts, fetch, trust: {mode:"trusted_validating_node" as const, first_block_hash}};
+  expect((await loadMatRiCTCheckpoint(options)).height).toBe(4);
+  expect(pathsRead.splice(0)).toEqual(["/matrict/status/proof=1"]);
+  const load = createMatRiCTHistoryLoader();
+  const first = await load(options);
+  expect(pathsRead.splice(0)).toHaveLength(3);
+  first.notes[0]!.delivery.packet = "local mutation";
+  expect((await load(options)).notes[0]!.delivery.packet).toBe("b");
+  expect(pathsRead.splice(0)).toEqual(["/matrict/status/proof=1"]);
+  const next = {height: 5, serial_count: 2, app_hash: paths.extended.app_hash};
+  respond = validator(next, {}, next.app_hash);
+  await expect(load(options)).rejects.toThrow();
+  pathsRead.length = 0;
+  respond = validator({...next, proofs:paths.extended.status}, {}, next.app_hash);
+  expect((await load(options)).spent).toEqual(["ab".repeat(32), "ff".repeat(32)]);
+  expect(pathsRead).toEqual(["/matrict/status/proof=1", "/matrict/serials/start=1/limit=1/proof=1"]);
+  respond = validator();
+  await expect(load(options)).rejects.toThrow();
+});
+
+it("waits for the successor only while its commit is pending", async () => {
+  const ordinary = validator();
+  let attempts = 0;
+  const fetch: typeof globalThis.fetch = async (url, opts) => {
+    const { method, params } = JSON.parse(String(opts?.body));
+    if (method === "commit" && params.height === "5" && !attempts++)
+      return Response.json({jsonrpc:"2.0", id:1, error:{code:-32603, data:"commit (5) not found"}});
+    if (method === "commit" && params.height === "4") return validator({}, {}, "ef".repeat(32))(url, opts);
+    return ordinary(url, opts);
+  };
+  expect((await loadMatRiCTCheckpoint({ ...opts, fetch, trust: {mode:"trusted_validating_node", first_block_hash} })).height).toBe(4);
+  expect(attempts).toBe(2);
 });

@@ -6,6 +6,10 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Breaking
+
+- Use admission revision 8 binary frames for strict deposits and withdrawals. Private sync now requires pool proofs and committed headers. Reuse `createMatRiCTHistoryLoader()` for incremental reads. Node accelerates public SHA3-384 scans when supported.
+
 ## 0.10.0 - 2027-01-01
 
 ### Breaking

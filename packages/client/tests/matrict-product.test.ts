@@ -224,10 +224,15 @@ describe("private wallet product session", () => {
     });
   });
   it("persists the new private wallet and invoice before exposing either", async () => {
-    const { session, order, backup } = setup();
+    const history = vi.fn(), checkpoint = vi.fn(async () => "18");
+    const { session, order, backup } = setup({ history, checkpoint });
     await session.create("password");
     await expect(session.invoice("password")).resolves.toBe("new-invoice");
     expect(order).toEqual(["create", "save", "invoice", "save"]);
+    expect(checkpoint).not.toHaveBeenCalled();
+    await session.prepare("password", {op:"allowance", amount:"100", chi:100});
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(history).not.toHaveBeenCalled();
     expect(JSON.parse(backup()!)).toEqual({ ciphertext: "box2" });
     await expect(session.create("password")).rejects.toThrow(/already/);
   });
