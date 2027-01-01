@@ -84,7 +84,7 @@ const COST_WARNINGS = {
 };
 
 /** Says so if a step brings less than it costs. `amount` is what goes in or comes out, `chi` what the step takes. */
-export function costWarning(step: keyof typeof COST_WARNINGS, amount: string, chi: number, chiRate: number | null): string | null {
+export function costWarning(step: keyof typeof COST_WARNINGS, amount: string, chi: number, chiRate: number | bigint | null): string | null {
   const both = step === "stake" || step === "takeOut";
   return chiRate !== null && costsMore(amount, chi, chiRate, both) ? COST_WARNINGS[step] : null;
 }

@@ -158,3 +158,21 @@ describe("names and dates", () => {
     expect(leavingText(held, free - 1)).toMatch(/^Free on /);
   });
 });
+
+describe("committed staking fees", () => {
+  const free = { txFeeMode: "free_metered", chiRate: 500n, maxTxChi: 4000 } as const;
+  const paid = { ...free, txFeeMode: "paid_metered", chiRate: 1000n } as const;
+  const collect = { kind: "collect", validator: berlin.account } as const;
+  it("uses free mode for Max and warnings without discarding the chi limit", () => {
+    const input = { ...funds(), feePolicy: free };
+    expect(roomToStake(input, berlin.account)).toEqual({ fee: "0", reserve: "0", max: "1000" });
+    expect(stakingReview(overview(), collect, { ...input, chi: 3000, balance: "1" })!.warnings).toEqual([]);
+    expect(() => roomToStake(input, berlin.account, 4001)).toThrow(/limit/);
+  });
+  it("uses the current policy over an old rate and keeps missing policy distinct", () => {
+    expect(roomToStake({ ...funds(), feePolicy: paid }, berlin.account, 3000)).toEqual({ fee: "3", reserve: "10", max: "987" });
+    expect(roomToStake({ ...funds(), feePolicy: null }, berlin.account)).toBeNull();
+    expect(roomToStake({ ...funds(), chiRate: null, feePolicy: free }, berlin.account)?.max).toBe("1000");
+    expect(stakingReview(overview(), collect, { ...funds(), feePolicy: null, chi: 3000, balance: "1" })!.warnings).toEqual([]);
+  });
+});

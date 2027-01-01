@@ -6,6 +6,8 @@ import { fixed, fixedValueText } from "./numeric.js";
 import { chiToSupply, isNativePoolRecordCall } from "./chi.js";
 import { base64ToBytes } from "./encoding.js";
 import { TxNotFoundError } from "./errors.js";
+import { privatePaymentMessage, PrivatePaymentRefused, PrivatePaymentUnknown } from "./private-payment-message.js";
+export { privatePaymentMessage, PrivatePaymentRefused, PrivatePaymentUnknown };
 import {
   decodeSubmittedTransaction,
   prepareTransaction,
@@ -108,7 +110,7 @@ export interface PrivatePaymentIntent {
 export interface PrivatePaymentReview extends Omit<PrivatePaymentIntent, "chi"> {
   chi: number;
   /** Chi per XIAN, or null when the node did not say. */
-  chiRate: number | null;
+  chiRate: number | string | null;
   id: string;
   sender: string;
   scope: PrivatePaymentScope;
@@ -149,7 +151,7 @@ export interface PrivatePaymentHost {
   ): Promise<PrivatePaymentEngineResult>;
   feeCap(): Promise<number>;
   /** Chi per XIAN, only to show what the fee costs. */
-  chiRate?(): Promise<number | null>;
+  chiRate?(): Promise<number | bigint | null>;
   /** Public XIAN of the sender. */
   funds?(): Promise<PublicXian>;
   estimateChi?(sender: string, call: PrivatePaymentCall, maxTxChi: number): Promise<number>;
@@ -168,13 +170,14 @@ const ENGINE_ERRORS = new Map([
   ["wallet password, backup or scope is incorrect", "That password is not right, or the backup belongs to another network."],
   ["one-time invoice has already been used", "This invoice has already been used. Ask for a new one."],
   ["invoice belongs to another pool", "This invoice belongs to another network."],
+  ["finalized note history changed", "The private payment history changed. Refresh your balance before trying again."],
   ["invalid encrypted wallet", "This is not a backup of a private wallet."],
   ["use a backup password of at least 12 characters", "Use a password of at least 12 characters."],
 ]);
 
 /** What a person is told when the private engine refuses. */
 export function engineError(error: string | undefined, fallback: string): Error {
-  return Error(ENGINE_ERRORS.get(error ?? "") ?? (error || fallback));
+  return Error(ENGINE_ERRORS.get(error ?? "") ?? fallback);
 }
 
 function poolAllowance(atoms: string): PrivatePaymentCall {
@@ -318,8 +321,9 @@ function packedBackup(value: unknown): string {
 }
 
 /** Chi in atomic XIAN, rounded up to whole cents so that the text stays short. */
-function feeAtoms(chi: number, chiRate: number): bigint {
-  return BigInt(Math.ceil((chi * 100) / chiRate)) * 1_000_000n;
+function feeAtoms(chi: number, chiRate: number | bigint): bigint {
+  const rate = BigInt(chiRate);
+  return ((BigInt(chi) * 100n + rate - 1n) / rate) * 1_000_000n;
 }
 
 /** Who a payment goes to. A withdrawal without an account goes to the wallet's own one. */
@@ -331,7 +335,7 @@ function paymentDestination({ op, recipient }: PrivatePaymentIntent, sender: str
   if (!/^[0-9a-f]{64}$/.test(account)) throw Error("This is not the address of a XIAN account.");
   return account;
 }
-function requirePublicXian({ op, amount }: PrivatePaymentIntent, chi: number, chiRate: number, funds: PublicXian): void {
+function requirePublicXian({ op, amount }: PrivatePaymentIntent, chi: number, chiRate: number | bigint, funds: PublicXian): void {
   const deposits = op === "deposit" || (op === "allowance" && amount !== "0");
   // The deposit follows its allowance: checking both at once spares the fee of the first.
   const fee = feeAtoms(op === "allowance" && deposits ? chi + PRIVATE_PAYMENT_CHI.deposit : chi, chiRate);
@@ -532,7 +536,7 @@ export class PrivatePaymentSession {
       const view = {
         ...intent,
         chi: budget,
-        chiRate,
+        chiRate: typeof chiRate === "bigint" ? String(chiRate) : chiRate,
         recipient:
           intent.op === "allowance" ? this.host.scope.pool : intent.recipient,
         id: globalThis.crypto.randomUUID(),
@@ -545,11 +549,11 @@ export class PrivatePaymentSession {
     });
   }
   /** A node that cannot tell the rate does not stop the payment: the review then shows chi alone. */
-  private async chiRate(): Promise<number | null> {
+  private async chiRate(): Promise<number | bigint | null> {
     return (await this.host.chiRate?.().catch(() => null)) ?? null;
   }
   /** Only a hint, before the slow proof: the node still decides about the payment itself. */
-  private async checkFunds(intent: PrivatePaymentIntent, chiRate: number | null): Promise<void> {
+  private async checkFunds(intent: PrivatePaymentIntent, chiRate: number | bigint | null): Promise<void> {
     const funds = chiRate ? await this.host.funds?.().catch(() => null) : null;
     if (chiRate && funds)
       requirePublicXian(intent, intent.chi === "estimate" ? ALLOWANCE_CHI : intent.chi, chiRate, funds);
@@ -743,7 +747,7 @@ export interface PrivateWalletPlatform {
     next: StoredPrivateProfile,
   ): Promise<void>;
   feeCap(pin: PrivateNodePin): Promise<number>;
-  chiRate?(): Promise<number | null>;
+  chiRate?(): Promise<number | bigint | null>;
   funds?(sender: string): Promise<PublicXian>;
   /** Reads the private pool of a node the person has decided to trust. */
   discover?(rpcUrl: string): Promise<Pick<PrivateNodePin, "chain_id" | "pool_id" | "first_block_hash">>;
@@ -912,25 +916,30 @@ export class PrivateWalletProduct {
       const { pending: _, ...next } = latest;
       await host.save(user.network, latest, next);
     };
-    const settle = async (outcome: Promise<PrivatePaymentReceipt>) => {
+    const settle = async (outcome: Promise<PrivatePaymentReceipt>, pendingHash: () => string | undefined) => {
       try {
         const receipt = await outcome;
         await stopWaiting(receipt.hash, receipt.finalized);
         return receipt;
       } catch (error) {
-        if (error instanceof PrivatePaymentRefused) await stopWaiting(error.hash);
+        if (error instanceof PrivatePaymentRefused) {
+          await stopWaiting(error.hash);
+          throw error;
+        }
+        const hash = pendingHash();
+        if (hash) throw new PrivatePaymentUnknown(hash);
         throw error;
       }
     };
     if (cmd.action === "resume") {
       if (!record.pending) throw Error("No pending private transaction");
-      await host.history(record.pin);
-      await guard();
-      return {
-        receipt: await settle(
-          host.recover(record.pending, record.pin, user.sender, guard),
-        ),
+      const pending = record.pending;
+      const resume = async () => {
+        await host.history(record.pin);
+        await guard();
+        return host.recover(pending, record.pin, user.sender, guard);
       };
+      return { receipt: await settle(resume(), () => pending.hash) };
     }
     if (
       record.pending &&
@@ -982,6 +991,7 @@ export class PrivateWalletProduct {
         }),
         send: async (call, chi) => {
           await current();
+          let pendingHash: string | undefined;
           const beforeBroadcast = async (prepared: PreparedTransaction) => {
             await current();
             const latest = await host.read(user.network);
@@ -991,9 +1001,10 @@ export class PrivateWalletProduct {
               ...latest,
               pending: { hash: prepared.txHash, wire: prepared.rpcBase64 },
             });
+            pendingHash = prepared.txHash;
             await current();
           };
-          return settle(host.send(call, chi, current, beforeBroadcast));
+          return settle(host.send(call, chi, current, beforeBroadcast), () => pendingHash);
         },
       });
       this.active = { identity, pin: pinKey, session };
@@ -1067,18 +1078,6 @@ export function privateHistoryOptions(pin: PrivateNodePin) {
   };
 }
 
-/**
- * The node will not run this transaction, so nothing waits for it. Its nonce
- * stays free for one other transaction or has been used: it cannot run besides
- * the next payment.
- */
-export class PrivatePaymentRefused extends Error {
-  constructor(readonly hash: string, reason: string) {
-    super(`The node refused this transaction. Show your private balance before you pay again. ${reason}`);
-    this.name = "PrivatePaymentRefused";
-  }
-}
-
 export function privatePaymentReceipt(result: {
   admission: TransactionSubmission["admission"];
   submitted: boolean;
@@ -1093,14 +1092,11 @@ export function privatePaymentReceipt(result: {
       finalized: true,
       ...(!result.receipt.success ? { failed: true } : {}),
     };
-  const reason =
-    typeof result.message === "string"
-      ? result.message
-      : "Private XIAN transaction rejected";
-  if (result.admission === "rejected" && result.txHash)
-    throw new PrivatePaymentRefused(result.txHash, reason);
-  if (!result.submitted || result.admission === "rejected" || !result.txHash)
-    throw Error(reason);
+  if (result.admission === "rejected") {
+    if (result.txHash) throw new PrivatePaymentRefused(result.txHash, result.message);
+    throw Error(privatePaymentMessage("rejected", result.message));
+  }
+  if (!result.submitted || !result.txHash) throw new PrivatePaymentUnknown(result.txHash);
   return { hash: result.txHash, finalized: false };
 }
 
@@ -1154,13 +1150,18 @@ export async function recoverPrivatePayment(
         ...(!receipt.success ? { failed: true } : {}),
       };
     } catch (error) {
-      if (!(error instanceof TxNotFoundError)) throw error;
+      if (!(error instanceof TxNotFoundError)) throw new PrivatePaymentUnknown(pending.hash);
     }
   };
   const known = await executed();
   if (known) return known;
   await guard();
-  const submission = await broadcast(tx);
+  let submission: TransactionSubmission;
+  try {
+    submission = await broadcast(tx);
+  } catch {
+    throw new PrivatePaymentUnknown(pending.hash);
+  }
   // It can be confirmed between the two questions, and then its own nonce is used.
   const confirmed = submission.admission === "rejected" ? await executed() : undefined;
   if (confirmed) return confirmed;

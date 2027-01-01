@@ -5,6 +5,7 @@ This package owns the typed Xian client surface for JS / TS consumers.
 It includes:
 
 - HTTP and ABCI query helpers
+- [Fee estimates and budget reservations](../../docs/GUIDE.md#chi-estimates) for free and paid networks
 - transaction payload building, signing, and broadcast helpers
 - versioned, chain/account-bound external message signing helpers
 - raw Ed25519 primitives for transaction internals and explicit low-level use

@@ -1,3 +1,4 @@
+import type { XianFeePolicy } from "./fees.js";
 import { amountUnits } from "./numeric.js";
 import { amountToTakeOut, awaitsPayout, stakingCalls, stakingRoom, type LeavingStake, type StakePosition, type StakingCall, type StakingOverview, type StakingRoom, type StakingValidator } from "./staking.js";
 import { costWarning, daysText, readStakeAmount, stakeAmountText, stakeFacts, takeOutFacts, validatorStatus } from "./staking-words.js";
@@ -45,14 +46,16 @@ export function stakePositionWith(overview: StakingOverview, account: string): S
 /** What a wallet knows about the money; null and undefined are unknown. */
 export interface StakingFunds {
   balance: string | null;
-  chiRate: number | null;
+  chiRate: number | bigint | null;
+  /** Supply the current policy when available. Explicit null means unknown. */
+  feePolicy?: XianFeePolicy | null;
   overview: StakingOverview | null | undefined;
 }
 
 /** How much can be staked with a validator, or null while that is unknown. `chi` is the exact cost, once known. */
-export function roomToStake({ balance, chiRate, overview }: StakingFunds, account: string, chi?: number): StakingRoom | null {
-  if (balance === null || chiRate === null || !overview) return null;
-  return stakingRoom({ balance, chiRate, stakes: stakesBeside(overview, account) + 1, chi });
+export function roomToStake({ balance, chiRate, feePolicy, overview }: StakingFunds, account: string, chi?: number): StakingRoom | null {
+  if (balance === null || !overview || feePolicy === null || (!feePolicy && chiRate === null)) return null;
+  return stakingRoom({ balance, chiRate, feePolicy, stakes: stakesBeside(overview, account) + 1, chi });
 }
 
 function stakesBeside({ positions }: StakingOverview, account: string): number {
@@ -110,7 +113,9 @@ export interface StakingReview {
 /** What a step costs, and what pays for it. */
 export interface StakingCost {
   chi: number;
-  chiRate: number | null;
+  chiRate: number | bigint | null;
+  /** Supply the current policy when available. Explicit null means unknown. */
+  feePolicy?: XianFeePolicy | null;
   balance: string | null;
 }
 
@@ -119,15 +124,21 @@ export function stakingReview(overview: StakingOverview, action: StakingAction, 
   const review = action.kind === "fetch" ? fetchReview(overview, action.id) : validatorReview(overview, action);
   if (!review) return null;
   const { moves, warnings, ...rest } = review;
-  const costs = cost ? [costWarning(action.kind, moves, cost.chi, cost.chiRate), action.kind === "collect" ? leftWarning(overview, action.validator, cost) : null] : [];
+  const costs: (string | null)[] = [];
+  if (cost) {
+    const policy = cost.feePolicy;
+    const rate = policy === undefined ? cost.chiRate : policy?.txFeeMode === "paid_metered" ? policy.chiRate : null;
+    costs.push(costWarning(action.kind, moves, cost.chi, rate));
+    if (action.kind === "collect") costs.push(leftWarning(overview, action.validator, { ...cost, chiRate: rate }));
+  }
   return { ...rest, amount: xian(moves), warnings: [...warnings, ...costs].filter((text) => text !== null) };
 }
 
 /** Says so if the fee of collecting takes the XIAN that has to stay for taking the stake out. */
-function leftWarning(overview: StakingOverview, account: string, { chi, chiRate, balance }: StakingCost): string | null {
+function leftWarning(overview: StakingOverview, account: string, { chi, chiRate, feePolicy, balance }: StakingCost): string | null {
   if (chiRate === null || balance === null) return null;
   const { rewards, rewardsTo } = stakePositionWith(overview, account)!;
-  const { fee, reserve } = stakingRoom({ balance, chiRate, chi, stakes: stakesBeside(overview, account) + 1 });
+  const { fee, reserve } = stakingRoom({ balance, chiRate, feePolicy, chi, stakes: stakesBeside(overview, account) + 1 });
   const left = amountUnits(balance) - amountUnits(fee) + (rewardsTo === null ? amountUnits(rewards) : 0n);
   return left < amountUnits(reserve) ? `After this, less than ${xian(reserve)} are left in your wallet. You need that much to take your stake out again.` : null;
 }

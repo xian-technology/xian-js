@@ -1,3 +1,4 @@
+import { feeReservation, type XianFeePolicy } from "./fees.js";
 import { matchingEvents, type EventHistoryClient } from "./event-history.js";
 import type { NameLookupClient } from "./names.js";
 import { amountText, amountUnits, fixed, fixedValueText } from "./numeric.js";
@@ -334,20 +335,32 @@ export interface StakingRoom {
  * the number of validators it has stake with afterwards, `chi` what the next
  * transaction takes once that is known.
  */
-export function stakingRoom(input: { balance: string; chiRate: number; stakes: number; chi?: number }): StakingRoom {
-  const fee = feeUnits(input.chi ?? STAKE_CHI, input.chiRate);
-  const reserve = feeUnits(TAKE_OUT_CHI * input.stakes, input.chiRate);
+export function stakingRoom(input: {
+  balance: string;
+  chiRate: number | bigint | null;
+  feePolicy?: XianFeePolicy | null;
+  stakes: number;
+  chi?: number;
+}): StakingRoom {
+  const policy = input.feePolicy;
+  const rate = policy === undefined ? input.chiRate : policy?.chiRate;
+  if (!rate) throw new Error("The network fee is unknown.");
+  const free = policy?.txFeeMode === "free_metered";
+  const fee = policy && input.chi !== undefined
+    ? amountUnits(feeReservation(input.chi, policy))
+    : free ? 0n : feeUnits(input.chi ?? STAKE_CHI, rate);
+  const reserve = free ? 0n : feeUnits(TAKE_OUT_CHI * input.stakes, rate);
   const rest = amountUnits(input.balance) - fee - reserve;
   return { fee: amountText(fee), reserve: amountText(reserve), max: amountText(rest > 0n ? rest - (rest % SHOWN_STEP) : 0n) };
 }
 
 /** What `chi` cost at `chiRate` chi per XIAN, rounded up. */
-function feeUnits(chi: number, chiRate: number): bigint {
+function feeUnits(chi: number, chiRate: number | bigint): bigint {
   return (amountUnits(String(chi)) + BigInt(chiRate) - 1n) / BigInt(chiRate);
 }
 
 /** Whether a step, and for `both` the one that has to follow, cost more than `amount`. */
-export function costsMore(amount: string, chi: number, chiRate: number, both = false): boolean {
+export function costsMore(amount: string, chi: number, chiRate: number | bigint, both = false): boolean {
   return feeUnits(both ? Math.max(chi, TAKE_OUT_CHI) : chi, chiRate) > amountUnits(amount);
 }
 

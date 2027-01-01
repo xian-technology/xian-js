@@ -156,6 +156,13 @@ describe("private wallet product session", () => {
     const xian = (n: number) => String(BigInt(n) * 100_000_000n);
     const priced = (balance: string, fields: Partial<PrivatePaymentHost> = {}) =>
       setup({ chiRate: async () => 500, funds: async () => ({ balance, allowance: "0" }), ...fields });
+    it("keeps a large committed rate exact and the private review JSON-safe", async () => {
+      const rate = 10n ** 60n;
+      const { session } = priced(xian(1), { chiRate: async () => rate });
+      await session.create("test");
+      const review = await session.prepare("test", { op: "allowance", amount: "0", recipient: "", chi: 300 });
+      expect(JSON.parse(JSON.stringify(review)).chiRate).toBe(String(rate));
+    });
     it("says what is missing before it builds a payment", async () => {
       const { session, order } = priced(xian(87));
       await session.create("test");
@@ -317,7 +324,8 @@ it.each([
   ["no two private notes cover this amount", "Your balance covers this amount, but one payment cannot. Send a smaller amount."],
   ["use a backup password of at least 12 characters", "Use a password of at least 12 characters."],
   ["invalid encrypted wallet", "This is not a backup of a private wallet."],
-  ["finalized note history changed", "finalized note history changed"],
+  ["finalized note history changed", "The private payment history changed. Refresh your balance before trying again."],
+  ["arbitrary node or engine output", "Private payment failed"],
   [undefined, "Private payment failed"],
 ])("explains the engine's %j", (error, text) => {
   expect(engineError(error, "Private payment failed").message).toBe(text);
@@ -388,7 +396,7 @@ describe("private product network profile and offline restoration", () => {
         profile: JSON.stringify(pin),
         password: "bad",
       }),
-    ).rejects.toThrow("bad password");
+    ).rejects.toThrow("Private backup failed authentication");
     expect(await instance.run({ action: "status" })).toEqual({
       node: pin.rpc_url,
       configured: false,
@@ -623,7 +631,7 @@ it("resumes an interrupted deposit from the original signed bytes in a new walle
   const review = await first.run({ action: "prepare", password: "pw", intent });
   await expect(
     first.run({ action: "approve", id: review.review!.id }),
-  ).rejects.toThrow("connection lost");
+  ).rejects.toMatchObject({ name: "PrivatePaymentUnknown", hash: prepared.txHash });
   const resumed = new PrivateWalletProduct(platform);
   expect((await resumed.run({ action: "status" })).pendingHash).toBe(
     prepared.txHash,
@@ -679,10 +687,22 @@ describe("a private payment that the node refuses", () => {
     response: {},
   };
 
+  it.each(["lookup", "broadcast"])("hides %s errors during direct recovery", async (step) => {
+    const raw = "private node reply";
+    const pending = { hash: prepared.txHash, wire: prepared.rpcBase64 };
+    const lookup = async () => {
+      if (step === "lookup") throw Error(raw);
+      throw new TxNotFoundError("missing");
+    };
+    const broadcast = async () => { throw Error(raw); };
+    await expect(recoverPrivatePayment(pending, pin, sender, async () => {}, lookup, broadcast))
+      .rejects.toMatchObject({ name: "PrivatePaymentUnknown", hash: prepared.txHash });
+  });
+
   /** A wallet whose first broadcast ends as `send` does and whose node then answers as given. */
   function wallet(
     send: () => PrivatePaymentReceipt,
-    answer: { lookup?: () => Promise<TransactionReceipt>; submission?: TransactionSubmission } = {},
+    answer: { beforeSave?: () => void; lookup?: () => Promise<TransactionReceipt>; submission?: TransactionSubmission } = {},
   ) {
     let stored: StoredPrivateProfile = { network: "local", pin, backup: "{}" };
     const missing = async () => {
@@ -701,6 +721,7 @@ describe("a private payment that the node refuses", () => {
       feeCap: async () => 200_000,
       execute: async () => ({ ok: true, transaction: call }),
       send: async (_call, _chi, _guard, saveSigned) => {
+        answer.beforeSave?.();
         await saveSigned(prepared);
         return send();
       },
@@ -726,16 +747,26 @@ describe("a private payment that the node refuses", () => {
 
   it("does not wait for it, so that the next payment is possible", async () => {
     const { pay, pendingHash } = wallet(() => privatePaymentReceipt(refused));
-    await expect(pay()).rejects.toThrow("nonce is too low");
+    await expect(pay()).rejects.toThrow(/transaction number/);
     expect(await pendingHash()).toBeUndefined();
-    await expect(pay()).rejects.toThrow("nonce is too low");
+    await expect(pay()).rejects.toThrow(/transaction number/);
+  });
+
+  it("keeps local errors before signing distinct from previous broadcasts", async () => {
+    let count = 0;
+    const { pay, pendingHash } = wallet(() => privatePaymentReceipt(refused), {
+      beforeSave() { if (count++) throw Error("Wallet locked before signing"); },
+    });
+    await expect(pay()).rejects.toThrow(/transaction number/);
+    await expect(pay()).rejects.toThrow(/Wallet locked before signing/);
+    expect(await pendingHash()).toBeUndefined();
   });
 
   it("stops waiting when another transaction took its place, and asks to check the balance", async () => {
     const { product, pay, pendingHash } = wallet(lost);
-    await expect(pay()).rejects.toThrow("connection lost");
+    await expect(pay()).rejects.toMatchObject({ name: "PrivatePaymentUnknown", hash: prepared.txHash });
     expect(await pendingHash()).toBe(prepared.txHash);
-    await expect(product.run({ action: "resume" })).rejects.toThrow(/balance before you pay again.*nonce is too low/);
+    await expect(product.run({ action: "resume" })).rejects.toThrow(/transaction number.*balance before you pay again/);
     expect(await pendingHash()).toBeUndefined();
   });
 
@@ -745,7 +776,7 @@ describe("a private payment that the node refuses", () => {
       .mockRejectedValueOnce(new TxNotFoundError("not found"))
       .mockResolvedValueOnce({ success: true, txHash: prepared.txHash, response: {} });
     const { product, pay, pendingHash } = wallet(lost, { lookup });
-    await expect(pay()).rejects.toThrow("connection lost");
+    await expect(pay()).rejects.toMatchObject({ name: "PrivatePaymentUnknown", hash: prepared.txHash });
     expect((await product.run({ action: "resume" })).receipt).toEqual({ hash: prepared.txHash, finalized: true });
     expect(await pendingHash()).toBeUndefined();
   });
@@ -759,8 +790,8 @@ describe("a private payment that the node refuses", () => {
     }],
   ])("keeps waiting when %s", async (_, answer) => {
     const { product, pay, pendingHash } = wallet(lost, answer);
-    await expect(pay()).rejects.toThrow("connection lost");
-    await expect(product.run({ action: "resume" })).rejects.toThrow(/offline|pool is full/);
+    await expect(pay()).rejects.toMatchObject({ name: "PrivatePaymentUnknown", hash: prepared.txHash });
+    await expect(product.run({ action: "resume" })).rejects.toThrow(/check.*status.*before/i);
     expect(await pendingHash()).toBe(prepared.txHash);
   });
 });

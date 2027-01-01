@@ -21,6 +21,7 @@ import {
   utf8ToBytes
 } from "./encoding.js";
 import { chiToSupply, requireSafeSimulation } from "./chi.js";
+import { committedFeePolicy, feePolicyFromSimulation, type XianFeePolicy } from "./fees.js";
 import { isValidEd25519Signature } from "./ed25519.js";
 import {
   AbciError, RpcError, SimulationError, TokenNotFoundError, TransactionError, TransportError, TxNotFoundError, TxTimeoutError, XianClientError
@@ -815,6 +816,20 @@ export class XianClient {
     return parseXianNumber(String(value));
   }
 
+  /** Read public-call fees before simulation or when an older node omits them. */
+  async getFeePolicy(): Promise<XianFeePolicy> {
+    // A block can commit between the two reads. Never combine different heights.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const [policy, rate] = await Promise.all([
+        this.abciQuery("/get/__fee_policy"),
+        this.abciQuery("/get/chi_cost.S:value")
+      ]);
+      const terms = committedFeePolicy(policy, rate);
+      if (terms) return terms;
+    }
+    throw new AbciError("Could not read the fee policy and rate at one height");
+  }
+
   async getContractSource(contract: string): Promise<string | null> {
     return this.queryText(`/contract_source/${contract}`);
   }
@@ -1144,7 +1159,8 @@ export class XianClient {
         nonce
       });
       requireExecuted(estimate.simulation);
-      chiSupplied = chiToSupply(estimate.estimated, undefined, request);
+      const policy = feePolicyFromSimulation(estimate.simulation);
+      chiSupplied = chiToSupply(estimate.estimated, policy?.maxTxChi, request);
     }
 
     const payload = {

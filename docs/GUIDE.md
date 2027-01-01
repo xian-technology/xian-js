@@ -112,10 +112,10 @@ kwargs are preserved exactly.
 
 `estimateChi(...)` returns the simulated `estimated` chi with the full
 `simulation`. `chiToSupply(estimated)` turns it into the chi to supply: the
-estimate plus `CHI_ESTIMATE_MARGIN` (2 chi), never more than the chain's
-per-transaction cap `MAX_TX_CHI` (200,000); an estimate above the cap throws
-`TransactionError`. Automatic chi uses the same rule, and an explicit `chi`
-always wins unchanged. The margin covers a transaction that lands between the
+estimate plus `CHI_ESTIMATE_MARGIN` (2 chi), up to a default cap of
+`MAX_TX_CHI` (200,000). Automatic chi uses the cap in the simulation when
+available. An estimate above the cap throws `TransactionError`. An explicit
+`chi` always wins unchanged. The margin covers a transaction that lands between the
 estimate and execution and grows a stored value by a byte, which costs one chi
 more; a paid transaction pays half of the chi it leaves unused, so the margin
 costs at most one chi. Withdrawals from a validator (`undelegate`, `unbond_self`)
@@ -124,7 +124,7 @@ get `WITHDRAWAL_CHI_MARGIN` (20 chi) and `claim_unbond` gets
 queue. A `vote` of `validators` or `governance` gets `VALIDATOR_VOTE_CHI_MARGIN`
 (1,900 chi), because it can be the one that decides, and `cancel_payout` of `dao` gets
 `CANCEL_PAYOUT_CHI_MARGIN` (40 chi) for the same reason; pass the call, as in
-`chiToSupply(estimated, undefined, { contract, function })`. A generous explicit
+`chiToSupply(estimated, undefined, { contract, function })`. On paid networks a generous explicit
 `chi` pays half of its unused budget. If the state changes more than that (for
 example a pool moved or a recipient was created), the transaction can still run out of chi and fails with
 `Out of chi.`; estimate again and resubmit. Automatic chi simulates with the
@@ -133,6 +133,31 @@ digits are bytes the transaction pays for) and throws `SimulationError`,
 carrying the simulation's error text, instead of building a call whose
 simulation failed, which would fail on chain and pay its fee. The Python SDK
 uses the same rule.
+
+To show a fee and calculate Max, use the policy from the same successful
+simulation as the estimate. A skipped or older response without fee fields
+returns `null`. Partial or inconsistent fields throw. Before any simulation
+you can read the committed policy with `client.getFeePolicy()`. This checks
+that the policy and rate came from one height and retries once if a block
+committed between the two reads.
+
+```ts
+import { chiToSupply, executionFee, feePolicyFromSimulation, feeReservation } from "@xian-tech/client";
+
+const { estimated, simulation } = await client.estimateChi(call);
+if (simulation.status !== 0) throw Error("Simulation failed");
+const policy = feePolicyFromSimulation(simulation) ?? await client.getFeePolicy();
+const budget = chiToSupply(estimated, policy.maxTxChi, call);
+const estimateXian = executionFee(estimated, policy);
+const reserveXian = feeReservation(budget, policy);
+```
+
+Both amounts are exact decimal strings. The estimate covers the simulated
+work. The reservation rounds up and includes the margin, so subtract it
+from the spendable balance for Max. Keep the final chi limit within
+`policy.maxTxChi` in both modes. Only `policy.txFeeMode === "free_metered"`
+means fees are waived. A zero estimate or missing rate cannot establish that.
+Staking helpers accept the same `feePolicy`. Explicit `null` means unknown.
 
 ### Nonces and uncertain outcomes
 
@@ -444,6 +469,15 @@ precision. `planXianDexV2ExactInExecution` produces ready-to-sign approval
 and swap calls with the same truncation as the router.
 
 ## Private XIAN
+
+Use `PrivatePaymentRefused` and `PrivatePaymentUnknown` for wallet displays.
+The first describes a confirmed refusal. The second keeps the signed payment
+available for a status check before trying again. For a structured admission
+outcome, `privatePaymentMessage("rejected", reason)` translates recognized
+reasons into predefined explanations. Use `privatePaymentMessage("unknown")`
+when the outcome is uncertain. Keep raw replies and signed records out of
+activity and error displays. Native private payments still require a pinned
+node, a paid fee policy and the local proving workflow.
 
 The [native XIAN private wallet](../packages/client/MATRICT.md) builds deposits,
 payments and withdrawals using a local prover.

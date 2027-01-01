@@ -8,6 +8,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Fixed
 
+- Private payments show predefined refusal messages and keep the original
+  transaction available for status checks when the outcome is uncertain.
+  Node and engine details stay out of those messages.
+- Staking uses the network's fee mode for Max and fee warnings. Wallets can
+  keep large rates exact when checking staking and private payment balances.
 - The Xian DEX planners refuse supplied quotes that use the same pool twice,
   even in reverse. This keeps them in step with the router's path checks.
 - The client checks that a network-selected signer has the intended
@@ -42,6 +47,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ### Added
 
+- The client reads public fees from completed simulations and can query the
+  committed policy before a simulation. Wallets can calculate the execution
+  fee and reserve the full chi budget in XIAN without rounding through a float.
 - Xian Names (`names.xian.technology`) is one of `XIAN_APPS`, the apps that wallets show.
 - Names can be bought forever: `nameCalls.register` and `nameCalls.renew` take `"forever"`,
   `nameOffer` tells its price in `foreverPrice`, and `namePrice` gives the price of a choice.
