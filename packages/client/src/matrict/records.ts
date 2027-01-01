@@ -26,6 +26,7 @@ import {
   seal,
   wipe,
   type Recipient,
+  type NoteKeys,
 } from "./crypto.js";
 import { alreadyEnrolled, type Owned, type Scan } from "./history.js";
 import type {
@@ -165,8 +166,22 @@ export function prepare(
   if (req.op !== "transfer" && req.op !== "withdraw")
     throw Error("unsupported payment operation");
   if (value === 0n) throw Error("private spend amount must be positive");
-  const chosen = inputs(scan.owned, value);
-  const r = selectRing(scan.origins, [chosen[0].index, chosen[1].index]);
+  const wire = spend(req, scope, master, scan, native, value, inputs(scan.owned, value),
+    (body, keys) => signedBody(body, keys, scope));
+  return tx(req.op === "withdraw" ? "withdraw" : "pay", wire);
+}
+
+export function signedBody(body: Uint8Array, keys: NoteKeys[], context: Uint8Array) {
+  return join(body, ...keys.map((k, i) => attest(k, context, i, body)));
+}
+
+export function spend(
+  req: MatRiCTRequest, scope: Uint8Array, master: Uint8Array, scan: Scan, native: MatRiCTProver,
+  value: bigint, chosen: [Owned, Owned],
+  finish: (body: Uint8Array, keys: NoteKeys[], refs: number[]) => Uint8Array,
+  exclude: number[] = [],
+) {
+  const r = selectRing(scan.origins, [chosen[0].index, chosen[1].index], exclude);
   const priv =
     r.refs[2 * r.row] === chosen[0].index ? chosen : [chosen[1], chosen[0]];
   const sum = chosen[0].amount + chosen[1].amount,
@@ -224,10 +239,7 @@ export function prepare(
       proof,
       ...(withdraw ? [dest, u64(value), openings[0]!] : []),
     );
-    return tx(
-      withdraw ? "withdraw" : "pay",
-      join(body, ...keys.map((k, i) => attest(k, scope, i, body))),
-    );
+    return finish(body, keys, r.refs);
   } finally {
     secret.fill(0);
     for (const b of ownerInputs) b.fill(0);

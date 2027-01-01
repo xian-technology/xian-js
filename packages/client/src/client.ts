@@ -6,7 +6,8 @@ import { BROADCAST_ENDPOINTS, duplicateTxMessage, executedSubmission, parseBroad
 import { BlockReceiptLookup } from "./block-receipt.js";
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
 import { DEFAULT_VM_PROFILE, fixed, fixedValueText, parseInteger, type XianVmProfile } from "./numeric.js";
-import { decodeSubmittedTransaction, hashSubmittedTransaction, isHybridSpend, prepareSubmission, prepareTransaction, type PreparedTransaction } from "./transaction.js";
+import { b64 } from "./matrict/bytes.js";
+import { privateFeeBudget, decodeSubmittedTransaction, hashSubmittedTransaction, isHybridSpend, prepareSubmission, prepareTransaction, type PreparedTransaction } from "./transaction.js";
 import {
   base64ToBytes,
   base64ToUtf8,
@@ -610,6 +611,8 @@ export class XianClient {
     if (txHash && hashSubmittedTransaction(bytes) !== txHash.toUpperCase()) {
       throw new RpcError("Transaction bytes do not match the receipt hash", { txHash });
     }
+    // A native fee frame has no public signed transaction to project.
+    if (privateFeeBudget(bytes)) return undefined;
     return decodeSubmittedTransaction(bytes, this.vmProfile) as XianSignedTransaction;
   }
 
@@ -1228,10 +1231,33 @@ export class XianClient {
     }
   }
 
+  /** Broadcast one fully authorized XPF1 frame. No sender, account lookup or fallback. */
+  async broadcastPrivateFee(
+    frame: Uint8Array,
+    expectedHash: string,
+    options?: BroadcastTxOptions
+  ): Promise<TransactionSubmission> {
+    const raw = new Uint8Array(frame);
+    const chiSupplied = privateFeeBudget(raw);
+    const txHash = hashSubmittedTransaction(raw);
+    if (this.vmProfile !== "xian_vm_v2" || !chiSupplied || txHash !== expectedHash)
+      throw new TransactionError("Invalid or changed private fee frame");
+    const mode = options?.mode ?? "checktx";
+    if (!["async", "checktx", "commit"].includes(mode)) throw new TransactionError("Invalid broadcast mode");
+    validateReceiptTiming(options, TransactionError);
+    const identity = { nonce: 0, chiSupplied, txHash };
+    try {
+      return await this.submitPrepared(identity, mode, { prepared: {txHash, rpcBase64:b64(raw)}, binaryBody:raw }, options);
+    } catch (error) {
+      if (error instanceof XianClientError) Object.assign(error, {txHash});
+      throw error;
+    }
+  }
+
   private async submitPrepared(
     identity: Parameters<typeof parseBroadcastResponse>[2],
     mode: BroadcastMode,
-    { prepared, binaryBody }: ReturnType<typeof prepareSubmission>,
+    { prepared, binaryBody }: {prepared: Pick<PreparedTransaction, "rpcBase64" | "txHash">; binaryBody?: Uint8Array<ArrayBuffer> | undefined},
     options?: BroadcastTxOptions
   ): Promise<TransactionSubmission> {
     let data: Record<string, unknown>;

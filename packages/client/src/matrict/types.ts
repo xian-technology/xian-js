@@ -23,6 +23,8 @@ export type MatRiCTOperation =
   | "sync"
   | "deposit"
   | "transfer"
+  | "private-fee-transfer"
+  | "private-fee-withdraw"
   | "withdraw"
   | "inspect";
 export interface MatRiCTRequest {
@@ -35,6 +37,8 @@ export interface MatRiCTRequest {
   amount?: string;
   recipient?: string;
   record?: string;
+  /** Required for a private-fee operation. Exact amount in atoms reviewed before signing. */
+  privateFee?: { policy: import("../fees.js").XianFeePolicy; approvedAtoms: string };
 }
 export interface MatRiCTTransaction {
   contract: string;
@@ -52,6 +56,9 @@ export type MatRiCTResponse =
       spendable?: string;
       note_count?: number;
       transaction?: MatRiCTTransaction;
+      /** Complete bearer authorization. Never log or send before review. */
+      privateFrame?: Uint8Array;
+      privateFrameHash?: string;
       operation?: "deposit" | "pay" | "withdraw";
       amount?: string;
       recipient?: string;

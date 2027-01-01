@@ -8,6 +8,9 @@ import type {
   MatRiCTResponse,
   MatRiCTProver,
 } from "./types.js";
+import { hashSubmittedTransaction } from "../transaction.js";
+import { privateFrame } from "./private-fees.js";
+export { privateFeeQuote } from "./private-fees.js";
 export * from "./types.js";
 export { verifySponsorablePayment } from "./sponsorship.js";
 export { createMatRiCTProver } from "./prover.js";
@@ -65,8 +68,11 @@ export async function executeMatRiCTWallet(
       };
     }
     scan = scanHistory(request.history, scope, master, state, native);
+    const fromPool = request.op === "private-fee-transfer" || request.op === "private-fee-withdraw";
+    if (!fromPool && request.privateFee !== undefined) throw Error("explicit private-fee operation required");
+    const frame = fromPool ? privateFrame(request, scope, master, scan, native) : undefined;
     const transaction =
-      request.op === "sync"
+      request.op === "sync" || fromPool
         ? undefined
         : prepare(request, scope, master, scan, native);
     const backup = await lock(
@@ -81,6 +87,7 @@ export async function executeMatRiCTWallet(
       note_count: scan.cache.note_count,
       spendable: spendable(scan.owned).toString(),
       ...(transaction ? { transaction } : {}),
+      ...(frame ? { privateFrame: frame, privateFrameHash: hashSubmittedTransaction(frame) } : {}),
     };
   } catch (e) {
     return {

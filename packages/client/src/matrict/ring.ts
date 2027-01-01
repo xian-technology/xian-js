@@ -29,15 +29,16 @@ function pick<T>(pool: T[], count: number): T[] {
 }
 
 /** Uniformly sample without replacement, conditional on every pair having the true pair's origin relationship. */
-export function selectRing(origins: number[], inputs: [number, number]) {
-  if (origins.length < 100)
+export function selectRing(origins: number[], inputs: [number, number], exclude: number[] = []) {
+  const blocked = new Set(exclude);
+  if (origins.length - blocked.size < 100)
     throw Error("at least 100 distinct funded ledger notes are required");
   const [a, b] = inputs;
   let rows: number[][];
   if (origins[a] === origins[b]) {
     const pool: number[][] = [];
     for (let i = 1; i < origins.length; i++)
-      if (origins[i] === origins[i - 1] && origins[i] !== origins[a])
+      if (!blocked.has(i) && !blocked.has(i - 1) && origins[i] === origins[i - 1] && origins[i] !== origins[a])
         pool.push([i - 1, i]);
     if (pool.length < 49)
       throw Error("49 distinct co-created funded candidate pairs are required");
@@ -46,7 +47,7 @@ export function selectRing(origins: number[], inputs: [number, number]) {
     const candidates = Array.from(
       { length: origins.length },
       (_, i) => i,
-    ).filter((i) => i !== a && i !== b);
+    ).filter((i) => i !== a && i !== b && !blocked.has(i));
     // Each origin contains at most two notes. For m≥98 eligible notes the expected
     // sibling collisions are ≤49/(m−1), so fewer than two draws suffice on average.
     rows = [];

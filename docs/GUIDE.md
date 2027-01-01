@@ -470,6 +470,14 @@ and swap calls with the same truncation as the router.
 
 ## Private XIAN
 
+### Opt-in pool fees on experimental networks
+
+Use the matching local engine and a trusted validating node on a fresh pool with private fees enabled. Keep the existing public-fee methods for public deposits. Call `client.getFeePolicy()`, then `privateFeeQuote("transfer", policy)` or `privateFeeQuote("withdraw", policy)` from the MatRiCT entry point. The quote contains chi and an exact decimal string of atoms. Show the owner the fee, amount, total, network, pool and destination before preparing any spend.
+
+After approval call `executeMatRiCTWallet` with the ordinary scoped wallet, password, verified history and local prover. Set `op` to `private-fee-transfer` or `private-fee-withdraw`, supply `amount` in atoms and the invoice or public withdrawal address as `recipient`. Supply `privateFee: { policy, approvedAtoms }` with the exact fee the owner approved. The withdrawal amount is the net payout. A payment needs two separate funded pairs and two disjoint lists of 100 candidate notes.
+
+Keep the successful result's encrypted backup. Save `privateFrameHash` locally before `client.broadcastPrivateFee(privateFrame, privateFrameHash)`. The bytes authorize the full payment. Avoid logging them, simulating them or passing them to a remote signer. An interrupted broadcast requires checking the hash and scanning before retry. The ordinary account transaction field of a matching receipt is absent. The SDK uses nonce zero only as a submission placeholder. No public account nonce is advanced.
+
 Use `PrivatePaymentRefused` and `PrivatePaymentUnknown` for wallet displays.
 The first describes a confirmed refusal. The second keeps the signed payment
 available for a status check before trying again. For a structured admission

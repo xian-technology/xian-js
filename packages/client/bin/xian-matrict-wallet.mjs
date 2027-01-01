@@ -34,7 +34,14 @@ try {
         process.env.XIAN_MATRICT_WASM ||
         new URL("../assets/xian_matrict_n50.wasm", import.meta.url);
       prover = await createMatRiCTProver(await readFile(file));
-      if (request.op === "transfer" || request.op === "withdraw")
+      const privateFee = ["private-fee-transfer","private-fee-withdraw"].includes(request.op);
+      if (privateFee) {
+        const policy=request.privateFee.policy;
+        if(typeof policy.chiRate !== "string" || !/^[1-9][0-9]{0,60}$/.test(policy.chiRate))
+          throw Error("invalid private fee rate");
+        policy.chiRate=BigInt(policy.chiRate);
+      }
+      if (privateFee || request.op === "transfer" || request.op === "withdraw")
         prover = withNativeSpend(prover, process.env);
     }
     const response =
@@ -49,6 +56,8 @@ try {
             ),
           }
         : await executeMatRiCTWallet(request, { prover });
+    if (response.ok && response.privateFrame)
+      response.privateFrame=Buffer.from(response.privateFrame).toString("base64");
     process.stdout.write(JSON.stringify(response) + "\n");
     if (!response.ok) process.exitCode = 1;
   }
