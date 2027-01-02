@@ -34,7 +34,7 @@ try {
         process.env.XIAN_MATRICT_WASM ||
         new URL("../assets/xian_matrict_n50.wasm", import.meta.url);
       prover = await createMatRiCTProver(await readFile(file));
-      const privateFee = ["private-fee-transfer","private-fee-withdraw"].includes(request.op);
+      const privateFee = ["private-fee-single","private-fee-transfer","private-fee-withdraw"].includes(request.op);
       if (privateFee) {
         const policy=request.privateFee.policy;
         if(typeof policy.chiRate !== "string" || !/^[1-9][0-9]{0,60}$/.test(policy.chiRate))

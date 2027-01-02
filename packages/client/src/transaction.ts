@@ -29,7 +29,9 @@ export interface PreparedTransaction {
 /** Structural classification only. The validator verifies all note authorizations. */
 export function privateFeeBudget(raw: Uint8Array): number | undefined {
   const magic = (at: number, tag: string) => Array.from(tag).every((c,i) => raw[at+i] === c.charCodeAt(0));
-  if (!magic(0,"XPF1") || !raw.subarray(4,12).some(Boolean)) return;
+  if (!raw.subarray(4,12).some(Boolean)) return;
+  if (magic(0,"XPF2") && raw.length===12+RECORD_SIZES[2] && magic(12,"XMP1") && raw[16]===2) return 45000;
+  if (!magic(0,"XPF1")) return;
   const withdrawal = (at: number) => magic(at,"XMP1") && raw[at+4]===3;
   if (raw.length===12+RECORD_SIZES[3] && withdrawal(12)) return 45000;
   const debit = 12+RECORD_SIZES[2];

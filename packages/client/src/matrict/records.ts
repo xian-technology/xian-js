@@ -180,6 +180,7 @@ export function spend(
   value: bigint, chosen: [Owned, Owned],
   finish: (body: Uint8Array, keys: NoteKeys[], refs: number[]) => Uint8Array,
   exclude: number[] = [],
+  fee = 0n,
 ) {
   const r = selectRing(scan.origins, [chosen[0].index, chosen[1].index], exclude);
   const priv =
@@ -192,19 +193,28 @@ export function spend(
     ? freshPair(master, scope, native)
     : decodeInvoice(req.recipient!, scope, native);
   enrollable(recipient, scan);
-  const exact = !withdraw && sum === value;
+  if (sum < value + fee || (withdraw && fee !== 0n))
+    throw Error("selected pair cannot settle payment and fee");
+  const exact = !withdraw && sum === value + fee;
   const outs = [
     recipient[0]!,
     withdraw || exact ? recipient[1]! : freshRecipient(master, scope, native),
   ];
   const amounts = exact
     ? [value / 2n, value - value / 2n]
-    : [value, sum - value];
+    : [value, sum - value - fee];
+  // Keep the recipient and sender change from occupying predictable slots.
+  // Assign slots before proving and authenticating the encrypted deliveries.
+  if (fee && (random(1)[0]! & 1)) {
+    outs.reverse();
+    amounts.reverse();
+  }
   const keys = priv.map((n) => noteKeys(master, scope, n.tag));
   const ownerInputs = priv.map((n, i) =>
     join(keys[i]!.lattice, keys[i]!.serial, n.opening, u64(n.amount)),
   );
   const secret = join(
+    fee ? u64(fee) : new Uint8Array(),
     ringBytes,
     u32(r.row),
     ...ownerInputs,
@@ -214,7 +224,7 @@ export function spend(
   );
   let result: Uint8Array | undefined;
   try {
-    result = native.call(4, secret);
+    result = native.call(fee ? 7 : 4, secret);
     const serials = result.subarray(9882, 9946),
       proof = result.subarray(9946);
     if (!same(serials, join(...keys.map((k) => k.serial))))

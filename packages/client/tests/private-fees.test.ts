@@ -1,8 +1,8 @@
 import { XianClient } from "../src/index.js";
-import { hashSubmittedTransaction } from "../src/transaction.js";
+import { hashSubmittedTransaction, privateFeeBudget } from "../src/transaction.js";
 import { expect, it } from "vitest";
-import { privateFeeQuote, privatePairs } from "../src/matrict/private-fees.js";
-import type { Owned } from "../src/matrict/history.js";
+import { privateFeeQuote, privatePairs, privateFrame } from "../src/matrict/private-fees.js";
+import type { Owned, Scan } from "../src/matrict/history.js";
 const policy = {
   txFeeMode: "paid_metered" as const,
   chiRate: 500n,
@@ -37,12 +37,15 @@ it("covers the amount and fee independently even if the greedy choice gets stuck
   expect(() => privatePairs(notes(1, 1, 1, 20), 6n, 6n)).toThrow();
 });
 
-it("sends a reviewed binary withdrawal without attaching an account or changing the bytes", async () => {
-  const frame = new Uint8Array(97754);
-  frame.set(new TextEncoder().encode("XPF1"));
+it.each([
+  ["XPF1", 97754, 3],
+  ["XPF2", 97253, 2],
+] as const)("broadcasts the reviewed %s bytes without an account", async (tag, size, action) => {
+  const frame = new Uint8Array(size);
+  frame.set(new TextEncoder().encode(tag));
   frame[4] = 1;
   frame.set(new TextEncoder().encode("XMP1"), 12);
-  frame[16] = 3;
+  frame[16] = action;
   const hash = hashSubmittedTransaction(frame);
   let calls = 0;
   const client = new XianClient({
@@ -65,4 +68,38 @@ it("sends a reviewed binary withdrawal without attaching an account or changing 
     "accepted",
   );
   expect(calls).toBe(1);
+});
+
+it("quotes and classifies only the new single payment layout", () => {
+  expect(privateFeeQuote("single", policy)).toEqual({chi: 45000, atoms: "9000000000"});
+  const bytes = new Uint8Array(97253);
+  bytes.set(new TextEncoder().encode("XPF2"));
+  bytes[4] = 1;
+  bytes.set(new TextEncoder().encode("XMP1"), 12);
+  bytes[16] = 2;
+  expect(privateFeeBudget(bytes)).toBe(45000);
+  expect(privateFeeBudget(bytes.slice(1))).toBeUndefined();
+  bytes[3] = 49;
+  expect(privateFeeBudget(bytes)).toBeUndefined();
+  bytes[3] = 50;
+  bytes[16] = 3;
+  expect(privateFeeBudget(bytes)).toBeUndefined();
+});
+
+it("never substitutes a separate fee pair or approves a higher price", () => {
+  const owned = notes(20e9, 20e9, 9e9, 9e9);
+  expect(privatePairs(owned, 40_000_000_000n, 18_000_000_000n)).toHaveLength(2);
+  const spend = (approvedAtoms: string) => privateFrame(
+    {
+      version: 1,
+      op: "private-fee-single",
+      scope: {chain_id: "lab", pool_id: "ab".repeat(32), pool: "con_native_shielded_pool"},
+      amount: "40000000000",
+      privateFee: {policy, approvedAtoms},
+    },
+    new Uint8Array(), new Uint8Array(), {owned} as Scan,
+    {call() {throw Error("unexpected proof");}},
+  );
+  expect(() => spend("8999999999")).toThrow("private fee has changed");
+  expect(() => spend("9000000000")).toThrow("no two private notes cover");
 });

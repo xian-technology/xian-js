@@ -6,10 +6,10 @@ import { inputs, signedBody, spend } from "./records.js";
 import type { MatRiCTProver, MatRiCTRequest } from "./types.js";
 
 export function privateFeeQuote(
-  operation: "transfer" | "withdraw",
+  operation: "transfer" | "withdraw" | "single",
   policy: XianFeePolicy,
 ) {
-  if (operation !== "transfer" && operation !== "withdraw")
+  if (operation !== "single" && operation !== "transfer" && operation !== "withdraw")
     throw Error("invalid private fee operation");
   const chi = operation === "transfer" ? 90000 : 45000;
   executionFee(chi, policy); // Validate the same rate and limits as a public fee.
@@ -53,7 +53,7 @@ export function privatePairs(
 }
 
 // Zero cannot be the length of a legal chain ID in an ordinary XMP1 signature.
-// All four authorizations commit to both unsigned bodies and the exact fee.
+// Every authorization commits to all unsigned bodies and the exact fee.
 function bind(scope: Uint8Array, header: Uint8Array, ...bodies: Uint8Array[]) {
   return join(Uint8Array.of(0), sha3_384(join(scope, header, ...bodies)));
 }
@@ -65,11 +65,12 @@ export function privateFrame(
   scan: Scan,
   native: MatRiCTProver,
 ) {
+  const single = req.op === "private-fee-single";
   const withdrawal = req.op === "private-fee-withdraw";
   const review = req.privateFee;
   if (!review) throw Error("private fee approval required");
   const quote = privateFeeQuote(
-    withdrawal ? "withdraw" : "transfer",
+    single ? "single" : withdrawal ? "withdraw" : "transfer",
     review.policy,
   );
   if (quote.atoms !== review.approvedAtoms)
@@ -78,18 +79,20 @@ export function privateFrame(
     fee = amount(quote.atoms),
     gross = value + fee;
   if (!value || gross > MAX) throw Error("invalid payout plus private fee");
-  const header = join(utf8("XPF1"), u64(fee));
-  if (withdrawal) {
+  const header = join(utf8(single ? "XPF2" : "XPF1"), u64(fee));
+  if (withdrawal || single) {
     return spend(
-      { ...req, op: "withdraw" },
+      { ...req, op: single ? "transfer" : "withdraw" },
       scope,
       master,
       scan,
       native,
-      gross,
+      single ? value : gross,
       inputs(scan.owned, gross),
       (body, keys) =>
         join(header, signedBody(body, keys, bind(scope, header, body))),
+      [],
+      single ? fee : 0n,
     );
   }
   const [pay, charge] = privatePairs(scan.owned, value, fee);

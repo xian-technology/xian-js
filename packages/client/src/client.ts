@@ -1231,7 +1231,7 @@ export class XianClient {
     }
   }
 
-  /** Broadcast one fully authorized XPF1 frame. No sender, account lookup or fallback. */
+  /** Broadcast one fully authorized private fee frame. No sender, account lookup or fallback. */
   async broadcastPrivateFee(
     frame: Uint8Array,
     expectedHash: string,

@@ -154,7 +154,7 @@ for (let i = 0; i < 20; i++) {
     receiver = randomBytes(32),
     exit = i % 2 === 1;
   const op = exit ? "withdraw" : "transfer",
-    value = i % 4 < 2 ? "20000000000" : exit ? "41000000000" : "50000000000";
+    value = i % 4 < 2 ? "20000000000" : "41000000000";
   const recipient = exit
     ? "cd".repeat(32)
     : invoice(scope, [
@@ -162,16 +162,17 @@ for (let i = 0; i < 20; i++) {
         freshRecipient(receiver, scope, wasm),
       ]);
   const req = { ...base, op, amount: value, recipient };
-  const approvedAtoms = privateFeeQuote(op, policy).atoms;
-  const local = {
-    ...req,
-    op: "private-fee-" + op,
-    privateFee: { policy, approvedAtoms },
-  };
   scan(master, (found) => {
-    for (const kind of i % 4 < 2
-      ? ["public", "private"]
-      : ["private", "public"]) {
+    const cases = exit ? ["public", "private"] : ["public", "private", "single"];
+    if (i % 4 >= 2) cases.reverse();
+    for (const kind of cases) {
+      const mode = kind === "single" ? "single" : op;
+      const approvedAtoms = privateFeeQuote(mode, policy).atoms;
+      const local = {
+        ...req,
+        op: "private-fee-" + mode,
+        privateFee: { policy, approvedAtoms },
+      };
       const t = performance.now();
       const wire =
         kind === "public"
@@ -180,13 +181,13 @@ for (let i = 0; i < 20; i++) {
       const ms = performance.now() - t;
       if (kind === "public") verify(wire);
       else {
-        assert.equal(wire.length, exit ? 97754 : 194995);
+        assert.equal(wire.length, exit ? 97754 : kind === "single" ? 97253 : 194995);
         assert(!wire.includes(Buffer.from(backup.sender, "hex")));
         assert(!wire.includes(Buffer.from(backup.sender)));
         const start = history.notes.length,
           spent = history.spent.length;
         if (!exit) apply(wire.subarray(12, 97253));
-        apply(wire.subarray(exit ? 12 : 97253));
+        if (kind !== "single") apply(wire.subarray(exit ? 12 : 97253));
         const remaining = 100000000000n - BigInt(value) - BigInt(approvedAtoms);
         scan(master, (s) =>
           assert.equal(
@@ -195,12 +196,17 @@ for (let i = 0; i < 20; i++) {
           ),
         );
         if (!exit)
-          scan(receiver, (s) =>
+          scan(receiver, (s) => {
+            if (kind === "single") {
+              assert.equal(s.owned.length, value === "41000000000" ? 2 : 1);
+              assert.equal(history.spent.length - spent, 2);
+              assert.equal(history.notes.length - start, 2);
+            }
             assert.equal(
               s.owned.reduce((v, n) => v + n.amount, 0n),
               BigInt(value),
-            ),
-          );
+            );
+          });
         history.notes.splice(start);
         history.spent.splice(spent);
       }
@@ -216,7 +222,7 @@ const owner = await lock(secret, password, scope);
 const tool = fileURLToPath(
   new URL("../../packages/client/bin/xian-matrict-wallet.mjs", import.meta.url),
 );
-for (const op of ["withdraw", "transfer"]) {
+for (const op of ["withdraw", "transfer", "single"]) {
   const recipient =
     op === "withdraw"
       ? "cd".repeat(32)
@@ -243,7 +249,7 @@ for (const op of ["withdraw", "transfer"]) {
   const result = JSON.parse(run.stdout.toString());
   assert.equal(result.ok, true);
   const bytes = Buffer.from(result.privateFrame, "base64");
-  assert.equal(bytes.length, op === "withdraw" ? 97754 : 194995);
+  assert.equal(bytes.length, op === "withdraw" ? 97754 : op === "single" ? 97253 : 194995);
   assert(!result.transaction);
   save("engine-" + op, bytes);
 }

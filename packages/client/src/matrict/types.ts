@@ -23,6 +23,7 @@ export type MatRiCTOperation =
   | "sync"
   | "deposit"
   | "transfer"
+  | "private-fee-single"
   | "private-fee-transfer"
   | "private-fee-withdraw"
   | "withdraw"

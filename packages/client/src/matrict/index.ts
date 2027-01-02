@@ -68,7 +68,7 @@ export async function executeMatRiCTWallet(
       };
     }
     scan = scanHistory(request.history, scope, master, state, native);
-    const fromPool = request.op === "private-fee-transfer" || request.op === "private-fee-withdraw";
+    const fromPool = request.op === "private-fee-single" || request.op === "private-fee-transfer" || request.op === "private-fee-withdraw";
     if (!fromPool && request.privateFee !== undefined) throw Error("explicit private-fee operation required");
     const frame = fromPool ? privateFrame(request, scope, master, scan, native) : undefined;
     const transaction =

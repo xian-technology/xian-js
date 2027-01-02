@@ -23,14 +23,14 @@ function executable(file, expected) {
   return bytes;
 }
 
-function prove(bytes, input) {
+function prove(bytes, input, fee) {
   // Execute the exact verified bytes in a fresh owner-only directory, even if
   // the source path changes. The only file here is the public executable.
   const dir = mkdtempSync(join(tmpdir(), "xian-spend-"));
   try {
     const file = join(dir, "prove");
     writeFileSync(file, bytes, { mode: 0o500, flag: "wx" });
-    const result = spawnSync(file, [], {
+    const result = spawnSync(file, fee ? ["--fee"] : [], {
       cwd: dir,
       env: {},
       input,
@@ -53,10 +53,10 @@ function prove(bytes, input) {
   }
 }
 
-function checkedSpend(wasm, bytes, input) {
-  if (!(input instanceof Uint8Array) || input.length !== 814686)
+function checkedSpend(wasm, bytes, input, fee) {
+  if (!(input instanceof Uint8Array) || input.length !== 814686 + (fee ? 8 : 0))
     throw Error("Invalid native spend input");
-  const result = prove(bytes, input);
+  const result = prove(bytes, input, fee);
   try {
     // The pinned ABI ends the input with two keys, two amounts and 32 random bytes.
     // Reopen both outputs and verify the proof before authorizing a record.
@@ -78,9 +78,9 @@ function checkedSpend(wasm, bytes, input) {
       }
     }
     wasm.call(
-      5,
+      fee ? 8 : 5,
       Buffer.concat([
-        input.subarray(0, 806400),
+        input.subarray(0, 806400 + (fee ? 8 : 0)),
         input.subarray(-7216, -48),
         result.subarray(0, 8960),
         result.subarray(9882),
@@ -99,7 +99,9 @@ export function withNativeSpend(wasm, env) {
   const bytes = executable(file, digest);
   return {
     call(op, input) {
-      return op === 4 ? checkedSpend(wasm, bytes, input) : wasm.call(op, input);
+      return op === 4 || op === 7
+        ? checkedSpend(wasm, bytes, input, op === 7)
+        : wasm.call(op, input);
     },
   };
 }

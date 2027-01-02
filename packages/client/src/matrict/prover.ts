@@ -10,6 +10,8 @@ const lengths: readonly [number, number][] = [
   [814686, 76810],
   [889456, 0],
   [3584, 0],
+  [814694, 76810],
+  [889464, 0],
 ];
 interface NativeModule extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
@@ -32,7 +34,7 @@ export async function createMatRiCTProver(
   const localBytes = new Uint8Array(bytes);
   if (
     hex(sha256(localBytes)) !==
-    "1b41d7091d8c1844bc8f4200794979b9eae2363a16d1f09038862fd76771a0d8"
+    "7d60127ebba680297bbeb5250a30f504148272d1b468c3c82de4a9634405d781"
   )
     throw Error("untrusted MatRiCT prover bytes");
   const module = await WebAssembly.compile(localBytes);

@@ -3,7 +3,7 @@
   "components": {
     "xian-contracting": {
       "repository": "xian-technology/xian-contracting",
-      "ref": "5c6998e0dd119a7da67a0302a5e42aae7d2b4d96",
+      "ref": "a8afa50901dddc6f7aacf84140cebedd152aa709",
       "packages": {
         "@xian-tech/compiler": {
           "version": "0.4.0",

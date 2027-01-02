@@ -73,3 +73,21 @@ test(
     }
   },
 );
+
+
+test("native single-proof payments are independently verified with their fee", {
+  skip: !process.env.XIAN_MATRICT_TEST_SINGLE,
+}, () => {
+  const calls = [];
+  const checked = withNativeSpend({
+    call(op, bytes) {
+      calls.push(op);
+      return wasm.call(op, bytes);
+    },
+  }, process.env);
+  const spend = readFileSync(process.env.XIAN_MATRICT_TEST_SINGLE);
+  assert.deepEqual(checked.call(7, spend), wasm.call(7, spend));
+  assert.deepEqual(calls, [3, 3, 8]);
+  spend[0] ^= 1;
+  assert.throws(() => checked.call(7, spend), /rejected spend/);
+});
