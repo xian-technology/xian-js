@@ -1,7 +1,7 @@
 import { validateReceiptTiming } from "@xian-tech/types/internal/nonce-reservation";
 import { transactionFailureReason } from "@xian-tech/types";
 
-import { fetchResponse, MAX_RESPONSE_BYTES, readJsonResponse, readRpcErrorAnswer, withRequestDeadline } from "./transport.js";
+import { fetchResponse, MAX_RESPONSE_BYTES, PRIVATE_RPC, readJsonResponse, readRpcErrorAnswer, withRequestDeadline } from "./transport.js";
 import { BROADCAST_ENDPOINTS, duplicateTxMessage, executedSubmission, parseBroadcastResponse } from "./broadcast.js";
 import { BlockReceiptLookup } from "./block-receipt.js";
 import { asRecord, isCommittedHeight, isResultCode, readErrorMessage, rpcFields } from "./rpc-response.js";
@@ -1231,6 +1231,23 @@ export class XianClient {
     }
   }
 
+  // Isolate all nested receipt, duplicate and block lookups without changing concurrent public RPC.
+  private privateFeeClient(): XianClient {
+    const fetchFn = this.fetchFn;
+    return new XianClient({
+      rpcUrl: this.rpcUrl,
+      vmProfile: this.vmProfile,
+      requestTimeoutMs: this.requestTimeoutMs,
+      maxResponseBytes: this.maxResponseBytes,
+      fetchFn: (url, init) => fetchFn(url, { ...init, ...PRIVATE_RPC }),
+    });
+  }
+
+  /** Reconcile a saved private payment hash using the same transport policy as submission. */
+  waitForPrivateFee(txHash: string, options?: WaitForTxOptions): Promise<TransactionReceipt> {
+    return this.privateFeeClient().waitForTx(txHash, options);
+  }
+
   /** Broadcast one fully authorized private fee frame. No sender, account lookup or fallback. */
   async broadcastPrivateFee(
     frame: Uint8Array,
@@ -1247,7 +1264,9 @@ export class XianClient {
     validateReceiptTiming(options, TransactionError);
     const identity = { nonce: 0, chiSupplied, txHash };
     try {
-      return await this.submitPrepared(identity, mode, { prepared: {txHash, rpcBase64:b64(raw)}, binaryBody:raw }, options);
+      return await this.privateFeeClient().submitPrepared(
+        identity, mode, { prepared: { txHash, rpcBase64: b64(raw) }, binaryBody: raw }, options
+      );
     } catch (error) {
       if (error instanceof XianClientError) Object.assign(error, {txHash});
       throw error;

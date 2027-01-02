@@ -1,4 +1,4 @@
-import { MAX_RESPONSE_BYTES, readLimitedBody, withRequestDeadline } from "../transport.js";
+import { MAX_RESPONSE_BYTES, PRIVATE_RPC, readLimitedBody, withRequestDeadline } from "../transport.js";
 import { base64ToUtf8 } from "../encoding.js";
 import { verifyPoolProofs } from "./proofs.js";
 import { fixedHex, POOL, scopeBytes } from "./bytes.js";
@@ -124,8 +124,7 @@ class PoolReader {
       async (signal) => {
         const r = await (this.options.fetch ?? globalThis.fetch)(this.url, {
           method: "POST",
-          credentials: "omit",
-          redirect: "error",
+          ...PRIVATE_RPC,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
           signal,

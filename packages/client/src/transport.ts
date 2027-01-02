@@ -8,6 +8,11 @@ import { ResponseTooLargeError, TransportError } from "./errors.js";
  */
 export const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
+/** Private RPC reads and writes must stay on the selected endpoint and out of browser sessions. */
+export const PRIVATE_RPC = Object.freeze({
+  redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+} as const);
+
 /**
  * Combine a caller-provided AbortSignal with a timeout-backed internal
  * signal so either one triggering aborts the underlying fetch. We prefer

@@ -54,6 +54,9 @@ it.each([
     fetchFn: async (url, init) => {
       calls++;
       expect(String(url)).toContain("broadcast_tx_sync");
+      expect(init).toMatchObject({
+        credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store",
+      });
       expect(hashSubmittedTransaction(init!.body as Uint8Array)).toEqual(hash);
       return new Response(JSON.stringify({ result: { code: 0, hash } }), {
         status: 200,
@@ -68,6 +71,49 @@ it.each([
     "accepted",
   );
   expect(calls).toBe(1);
+});
+
+it.each(["async", "checktx", "commit"] as const)("keeps %s private through receipt recovery", async mode => {
+  const frame = new Uint8Array(97253);
+  frame.set(new TextEncoder().encode("XPF2"));
+  frame[4] = 1;
+  frame.set(new TextEncoder().encode("XMP1"), 12);
+  frame[16] = 2;
+  const hash = hashSubmittedTransaction(frame);
+  const calls: Request[] = [];
+  const client = new XianClient({
+    rpcUrl: "https://local.invalid", vmProfile: "xian_vm_v2",
+    fetchFn: async (url, init) => {
+      const request = new Request(url, init);
+      calls.push(request);
+      if (request.method === "POST") throw new TypeError("redirect refused");
+      return Response.json({ result: { hash, height: "8", tx_result: { code: 0 } } });
+    },
+  });
+  const result = await client.broadcastPrivateFee(frame, hash, {mode, waitForTx: true, timeoutMs: 200});
+  expect(result.receipt?.txHash).toBe(hash);
+  expect(calls.map(r => r.method)).toEqual(["POST", "GET"]);
+  for (const request of calls) {
+    expect(request.credentials).toBe("omit");
+    expect(request.redirect).toBe("error");
+    expect(request.referrerPolicy).toBe("no-referrer");
+    expect(request.cache).toBe("no-store");
+  }
+});
+
+it("reconciles private receipts without changing concurrent public reads", async () => {
+  const hash = "AB".repeat(32);
+  const reads: RequestInit[] = [];
+  const client = new XianClient({
+    rpcUrl: "https://local.invalid",
+    fetchFn: async (_url, init) => {
+      reads.push(init!);
+      return Response.json({ result: { hash, height: "8", tx_result: { code: 0 } } });
+    },
+  });
+  const receipts = await Promise.all([client.waitForPrivateFee(hash), client.getTx(hash)]);
+  expect(receipts.map(r => r.txHash)).toEqual([hash, hash]);
+  expect(reads.map(r => r.credentials)).toEqual(["omit", undefined]);
 });
 
 it("quotes and classifies only the new single payment layout", () => {
