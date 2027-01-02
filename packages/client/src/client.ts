@@ -1244,7 +1244,10 @@ export class XianClient {
   }
 
   /** Reconcile a saved private payment hash using the same transport policy as submission. */
-  waitForPrivateFee(txHash: string, options?: WaitForTxOptions): Promise<TransactionReceipt> {
+  async waitForPrivateFee(txHash: string, options?: WaitForTxOptions): Promise<TransactionReceipt> {
+    if (typeof txHash !== "string" || !/^[0-9a-f]{64}$/i.test(txHash)) {
+      throw new TransactionError("Invalid private fee hash");
+    }
     return this.privateFeeClient().waitForTx(txHash, options);
   }
 
