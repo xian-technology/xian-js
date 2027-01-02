@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
+import { XianClient } from "../src/client.js";
 import {
   createMatRiCTProver,
   verifySponsorablePayment,
@@ -20,11 +22,13 @@ const scope = {
   pool_id: "a1".repeat(32),
 };
 const publicDir = process.env.XIAN_MATRICT_PUBLIC_VECTOR;
-it.runIf(process.env.XIAN_MATRICT_PROOF_TEST === "1" || Boolean(publicDir))("uses true funded MatRiCT rows, restores pre-invoice backup, spends change and verifies the proof", async () => {
+const password = "fixture secret, never persisted";
+const proofTest = it.runIf(process.env.XIAN_MATRICT_PROOF_TEST === "1" || Boolean(publicDir));
+
+async function fundedWallet(amount: string) {
   const prover = await createMatRiCTProver(
     await readFile(fileURLToPath(manifest)),
   );
-  const password = "fixture secret, never persisted";
   const api = async (
     req: Omit<MatRiCTRequest, "scope" | "password" | "version">,
   ) => {
@@ -70,7 +74,7 @@ it.runIf(process.env.XIAN_MATRICT_PROOF_TEST === "1" || Boolean(publicDir))("use
   const deposit = await api({
     op: "deposit",
     backup: from,
-    amount: "201",
+    amount,
     history: empty,
   });
   commit(record(deposit.transaction!.kwargs.record));
@@ -88,7 +92,7 @@ it.runIf(process.env.XIAN_MATRICT_PROOF_TEST === "1" || Boolean(publicDir))("use
     const master = random(32);
     try {
       const minted = prepare(
-        { version: 1, op: "deposit", scope, amount: "201" },
+        { version: 1, op: "deposit", scope, amount },
         scopeBytes(scope),
         master,
         emptyScan,
@@ -99,6 +103,60 @@ it.runIf(process.env.XIAN_MATRICT_PROOF_TEST === "1" || Boolean(publicDir))("use
       master.fill(0);
     }
   }
+  return { api, from, to, history, prover, commit, record, deposit };
+}
+
+proofTest("preserves the signed XPF2 bytes and budget for exact payments and payments with change", async () => {
+  const { api, from, to, history } = await fundedWallet("50000000000");
+  const policy = {
+    txFeeMode: "paid_metered" as const,
+    chiRate: 500n,
+    maxTxChi: 45_000,
+  };
+  // Two alternative spends of the same snapshot. Neither leaves the fixture.
+  for (const amount of ["41000000000", "20000000000"]) {
+    const recipient = (await api({ op: "invoice", backup: to })).invoice!;
+    const reply = await api({
+      op: "private-fee-single",
+      backup: from,
+      history,
+      amount,
+      recipient,
+      privateFee: { policy, approvedAtoms: "9000000000" },
+    });
+    expect(reply.transaction).toBeUndefined();
+    const frame = reply.privateFrame!;
+    const signed = Buffer.from(frame);
+    expect(signed.length).toBe(97_253);
+    expect(signed.toString("latin1", 0, 4)).toBe("XPF2");
+    expect(signed.readBigUInt64LE(4)).toBe(9_000_000_000n);
+    expect(signed.toString("latin1", 12, 17)).toBe("XMP1\x02");
+    const hash = createHash("sha256").update(signed).digest("hex").toUpperCase();
+    expect(reply.privateFrameHash).toBe(hash);
+
+    const requests: Request[] = [];
+    const client = new XianClient({
+      rpcUrl: "https://local.invalid",
+      vmProfile: "xian_vm_v2",
+      fetchFn: async (url, init) => {
+        requests.push(new Request(url, init));
+        return Response.json({ result: { code: 0, hash } });
+      },
+    });
+    const submission = await client.broadcastPrivateFee(frame, hash);
+    expect(submission).toMatchObject({
+      txHash: hash,
+      chiSupplied: 45_000,
+      admission: "accepted",
+    });
+    expect(requests).toHaveLength(1);
+    const sent = Buffer.from(await requests[0]!.arrayBuffer());
+    expect(sent.equals(signed)).toBe(true);
+  }
+}, 900_000);
+
+proofTest("uses true funded MatRiCT rows, restores pre-invoice backup, spends change and verifies the proof", async () => {
+  const { api, from, to, history, prover, commit, record, deposit } = await fundedWallet("201");
   const issued = (await api({ op: "invoice", backup: to })).invoice!;
   const recipient = readPrivateXianInvoice(issued + "\n");
   const pay = (

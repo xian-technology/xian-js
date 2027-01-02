@@ -190,18 +190,16 @@ it("quotes and classifies only the new single payment layout", () => {
     chi: 45000,
     atoms: "9000000000",
   });
-  const bytes = new Uint8Array(97253);
-  bytes.set(new TextEncoder().encode("XPF2"));
-  bytes[4] = 1;
-  bytes.set(new TextEncoder().encode("XMP1"), 12);
-  bytes[16] = 2;
-  expect(privateFeeBudget(bytes)).toBe(45000);
-  expect(privateFeeBudget(bytes.slice(1))).toBeUndefined();
-  bytes[3] = 49;
-  expect(privateFeeBudget(bytes)).toBeUndefined();
-  bytes[3] = 50;
-  bytes[16] = 3;
-  expect(privateFeeBudget(bytes)).toBeUndefined();
+  expect(privateFeeBudget(feeFrame())).toBe(45000);
+  for (const size of [97_252, 97_254, 97_754, 194_995]) {
+    expect(privateFeeBudget(feeFrame("XPF2", size))).toBeUndefined();
+  }
+  // Change only one of the envelope version, fee, record version or action.
+  for (const [offset, value] of [[3, 0x31], [4, 0], [15, 0x32], [16, 3]] as const) {
+    const bytes = feeFrame();
+    bytes[offset] = value;
+    expect(privateFeeBudget(bytes)).toBeUndefined();
+  }
 });
 
 it("never substitutes a separate fee pair or approves a higher price", () => {
