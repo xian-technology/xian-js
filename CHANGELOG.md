@@ -6,8 +6,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-js/rele
 
 ## Unreleased
 
+### Changed
+
+- Private broadcasts, receipt recovery and pool reads reject redirects and omit credentials and referrers. Configure the final RPC URL directly.
+
 ### Added
 
+- Pay transaction fees from private notes on opted-in test networks. Choose single-proof transfers explicitly and use `waitForPrivateFee` to reconcile an interrupted broadcast.
 - Support pinned local Node proving, independent sponsor verification and pool activity warnings. The default private transfer and withdrawal budget is 43,800 chi.
 
 ### Breaking
